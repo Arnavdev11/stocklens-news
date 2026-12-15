@@ -2,7 +2,7 @@
 // Builds the single-file Sender page: sender/src/* + shared/edition.js -> one HTML file with a strict, hash-based CSP.
 //
 //   node sender/build.js                                   default build (not configured) -> sender/StockLensNewsSender.html
-//   node sender/build.js --submit-url https://submit.<newsdomain> --trusted-keys keys.json --out <file>
+//   node sender/build.js --submit-url https://stocklens-news-submit.<account-subdomain>.workers.dev --trusted-keys keys.json --out <file>
 //   node sender/build.js --check                           fails if the committed default build is out of date
 //
 // --trusted-keys takes a file holding the PUBLIC key list: [{"key_id":"k_...","public_key":"<base64 SPKI>"}].
@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 import * as E from "../shared/edition.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DEFAULT_URL = "https://submit.example.invalid";
+const DEFAULT_URL = null;                     // the committed default build has no submit address and cannot send anything
+const WORKERS_DEV_RE = /^https:\/\/[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.workers\.dev$/;
 const DEFAULT_OUT = join(here, "StockLensNewsSender.html");
 
 function fail(msg) { console.error("sender/build.js: " + msg); process.exit(1); }
@@ -34,11 +35,13 @@ function parseArgs(argv) {
 }
 
 function checkUrl(s, loopback) {
+  if (s === null) return null;
   let u;
   try { u = new URL(s); } catch { fail("--submit-url is not a URL"); }
   const loop = u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
-  if (u.protocol !== "https:" && !(loop && loopback)) fail("--submit-url must use https://");
-  if (u.username || u.password || u.search || u.hash || (u.pathname !== "/" && u.pathname !== "")) fail("--submit-url must be an origin only, e.g. https://submit.example.com");
+  if (u.username || u.password || u.search || u.hash || (u.pathname !== "/" && u.pathname !== "")) fail("--submit-url must be an address only, e.g. https://stocklens-news-submit.<account-subdomain>.workers.dev");
+  if (loop && loopback) return u.origin;
+  if (!WORKERS_DEV_RE.test(u.origin)) fail("--submit-url must be the Worker's https://<worker>.<account-subdomain>.workers.dev address");
   return u.origin;
 }
 
@@ -67,7 +70,7 @@ export async function build(opts) {
   const config = { submit_url: origin, trusted_keys: keys, build: buildId };
   // JSON inside <script>: escape "<" so no value can close the script element
   const script = "\n" + inlineModule(shared) + "const CONFIG = Object.freeze(" + JSON.stringify(config).replace(/</g, "\\u003c") + ");\n" + appSrc;
-  const csp = ["default-src 'none'", "script-src " + sha(script), "style-src " + sha(style), "connect-src " + origin, "img-src 'none'", "base-uri 'none'", "form-action 'none'"].join("; ");
+  const csp = ["default-src 'none'", "script-src " + sha(script), "style-src " + sha(style), "connect-src " + (origin || "'none'"), "img-src 'none'", "base-uri 'none'", "form-action 'none'"].join("; ");
   for (const part of [script, style]) if (part.includes("</")) {
     if (/<\/(script|style)/i.test(part)) fail("inlined source contains a closing tag");
   }
@@ -84,6 +87,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log("sender: committed default build is up to date (" + html.length + " bytes)");
   } else {
     writeFileSync(opts.out, html);
-    console.log("sender: wrote " + opts.out + " (" + html.length + " bytes) for " + new URL(opts.submitUrl).origin);
+    console.log("sender: wrote " + opts.out + " (" + html.length + " bytes) for " + (opts.submitUrl ? new URL(opts.submitUrl).origin : "no submit address (not configured)"));
   }
 }

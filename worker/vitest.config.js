@@ -23,6 +23,13 @@ export default defineConfig({
           TEST_SIGNING_JWK: JSON.stringify(jwk),
           TEST_OTHER_JWK: JSON.stringify(await subtle.exportKey("jwk", other.privateKey)),
           TEST_KEY_ID: keyId,
+          // Pages settings for tests: loopback addresses (never reachable in production); the ledger's HTTP calls are routed
+          // to the in-memory fake in tests/fake-cloudflare.js
+          CF_API_BASE: "http://127.0.0.1:8701",
+          FEED_URL: "http://127.0.0.1:8702",
+          CF_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+          PAGES_PROJECT: "stocklens-news-feed-test",
+          CF_PAGES_TOKEN: "test-pages-token-not-a-secret-000000",
         },
       },
     }),

@@ -19,15 +19,17 @@ function files(dir, out = []) {
   return out;
 }
 
-test("committed Worker configuration is inert", () => {
+test("committed Worker configuration is inert and free-plan only", () => {
   assert.match(toml, /^TRUSTED_KEYS = "\[\]"/m);
   assert.match(toml, /^PUBLISHING_ENABLED = "false"/m);
-  assert.match(toml, /^workers_dev = false$/m);
+  assert.match(toml, /^workers_dev = true$/m);                 // free workers.dev address for submissions
   assert.match(toml, /^preview_urls = false$/m);
-  assert.match(toml, /^# routes = \[/m);
-  assert.doesNotMatch(toml, /^routes\s*=/m);
+  for (const v of ["CF_ACCOUNT_ID", "PAGES_PROJECT", "FEED_URL"]) assert.match(toml, new RegExp("^" + v + ' = ""', "m"));
+  assert.match(toml, /^ALLOWED_ORIGIN = "https:\/\/getstocklens\.in"/m);
+  assert.doesNotMatch(toml, /^\s*(routes?|account_id|CF_PAGES_TOKEN|CF_API_BASE)\s*=/m);
+  assert.doesNotMatch(toml, /r2_buckets|kv_namespaces|d1_databases|zone_name|custom_domain/);
   assert.match(toml, /new_sqlite_classes = \["Ledger"\]/);
-  assert.doesNotMatch(toml, /account_id|api_token|kv_namespaces|d1_databases/);
+  assert.match(toml, /name = "SUBMIT_LIMITER"/); assert.match(toml, /name = "STATUS_LIMITER"/);
 });
 
 test("no private key material, tokens or real editions are committed", () => {
@@ -52,32 +54,42 @@ test("source files contain no invisible control or bidirectional characters", ()
   }
 });
 
+const OK = (k) => ({ NEWS_TRUSTED_KEYS: JSON.stringify([k.entry]), NEWS_PUBLISHING: "false", CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+  NEWS_PAGES_PROJECT: "stocklens-news-feed", NEWS_FEED_URL: "https://stocklens-news-feed.pages.dev" });
+
 test("deploy renderer: valid values produce the expected config", async () => {
   const k = await makeKey();
-  const r = await render(toml, { NEWS_TRUSTED_KEYS: JSON.stringify([k.entry]), NEWS_SUBMIT_HOST: "submit.example-news.com", NEWS_ZONE: "example-news.com", NEWS_PUBLISHING: "false" });
+  const r = await render(toml, OK(k));
   assert.deepEqual(r.problems, []);
-  assert.match(r.text, /^routes = \[ \{ pattern = "submit\.example-news\.com\/v1\/\*", zone_name = "example-news\.com" \} \]$/m);
   assert.match(r.text, /^PUBLISHING_ENABLED = "false"$/m);
+  assert.match(r.text, /^FEED_URL = "https:\/\/stocklens-news-feed\.pages\.dev"$/m);
+  assert.match(r.text, /^PAGES_PROJECT = "stocklens-news-feed"$/m);
+  assert.match(r.text, /^CF_ACCOUNT_ID = "0123456789abcdef0123456789abcdef"$/m);
+  assert.match(r.text, /^ALLOWED_ORIGIN = "https:\/\/getstocklens\.in"$/m);
   const keysLine = /^TRUSTED_KEYS = (".*")$/m.exec(r.text)[1];
   assert.deepEqual(JSON.parse(JSON.parse(keysLine)), [k.entry]);
-  assert.match(r.text, /^workers_dev = false$/m);
+  assert.match(r.text, /^workers_dev = true$/m);
+  assert.doesNotMatch(r.text, /^routes/m);
 });
 
 test("deploy renderer refuses bad values", async () => {
   const k = await makeKey();
-  const ok = { NEWS_TRUSTED_KEYS: JSON.stringify([k.entry]), NEWS_SUBMIT_HOST: "submit.example-news.com", NEWS_ZONE: "example-news.com", NEWS_PUBLISHING: "true" };
   const cases = [
     [{ NEWS_TRUSTED_KEYS: "[]" }, /empty/],
     [{ NEWS_TRUSTED_KEYS: JSON.stringify([{ key_id: "k_0000000000000000", public_key: k.entry.public_key }]) }, /NEWS_TRUSTED_KEYS/],
     [{ NEWS_TRUSTED_KEYS: "not json" }, /NEWS_TRUSTED_KEYS/],
-    [{ NEWS_SUBMIT_HOST: "submit.other.com" }, /inside NEWS_ZONE/],
-    [{ NEWS_SUBMIT_HOST: "https://submit.example-news.com" }, /host name/],
-    [{ NEWS_SUBMIT_HOST: "news.getstocklens.in", NEWS_ZONE: "getstocklens.in" }, /own domain/],
     [{ NEWS_PUBLISHING: "yes" }, /NEWS_PUBLISHING/],
     [{ NEWS_MIN_SEQUENCE: "-1" }, /NEWS_MIN_SEQUENCE/],
+    [{ CLOUDFLARE_ACCOUNT_ID: "abc" }, /CLOUDFLARE_ACCOUNT_ID/],
+    [{ NEWS_PAGES_PROJECT: "Bad Name" }, /NEWS_PAGES_PROJECT/],
+    [{ NEWS_FEED_URL: "https://feed.example.com" }, /pages\.dev/],
+    [{ NEWS_FEED_URL: "http://stocklens-news-feed.pages.dev" }, /pages\.dev/],
+    [{ NEWS_FEED_URL: "https://stocklens-news-feed.pages.dev/v1" }, /pages\.dev/],
+    [{ NEWS_ALLOWED_ORIGIN: "http://getstocklens.in" }, /NEWS_ALLOWED_ORIGIN/],
+    [{ NEWS_ALLOWED_ORIGIN: "https://getstocklens.in/news" }, /NEWS_ALLOWED_ORIGIN/],
   ];
   for (const [over, re] of cases) {
-    const r = await render(toml, Object.assign({}, ok, over));
+    const r = await render(toml, Object.assign(OK(k), over));
     assert.match(r.problems.join(" "), re, JSON.stringify(over));
     assert.equal(r.text, undefined);
   }

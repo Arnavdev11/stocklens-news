@@ -1,6 +1,17 @@
-// Helpers for the Worker tests (run inside workerd). Signs synthetic editions with the per-run test key from vitest.config.js.
-import { env } from "cloudflare:test";
+// Helpers for the Worker tests (run inside workerd). Signs synthetic editions with the per-run test key from vitest.config.js,
+// and routes the ledger's Cloudflare API / pages.dev calls to the in-memory fake.
+import { env, runInDurableObject } from "cloudflare:test";
 import * as E from "../../shared/edition.js";
+import { createFakeCloudflare } from "../../tests/fake-cloudflare.js";
+import { ledgerStub } from "../src/index.js";
+
+export const fake = createFakeCloudflare({ accountId: env.CF_ACCOUNT_ID, project: env.PAGES_PROJECT, token: env.CF_PAGES_TOKEN });
+export function route(u, init) {
+  const req = new Request(u, init);
+  if (req.url.startsWith(env.CF_API_BASE + "/")) return fake.handleApi(req);
+  if (req.url.startsWith(env.FEED_URL + "/")) return fake.handleSite(req);
+  return Promise.resolve(new Response("unexpected address in test: " + req.url, { status: 599 }));
+}
 
 let keys = null;
 async function key(which) {
@@ -10,7 +21,6 @@ async function key(which) {
   }
   return keys[which];
 }
-export const KEY_ID = () => env.TEST_KEY_ID;
 export const day = (n, now = Date.now()) => E.istDate(now - n * 86400000);
 
 export const ITEMS = [
@@ -39,22 +49,24 @@ export function post(text, headers = {}) {
     headers: Object.assign({ "content-type": "application/json", "content-length": String(E.utf8(text).length), "cf-connecting-ip": "198.51.100." + (++ipCounter % 250) }, headers),
   });
 }
-export async function readFeed() {
-  const obj = await env.FEED.get(env.FEED_OBJECT_KEY || "v1/feed.json");
-  return obj ? { text: await obj.text(), etag: obj.etag, http: obj.httpMetadata, custom: obj.customMetadata } : null;
-}
 export async function trusted() { return E.importTrustedKeys(JSON.parse(env.TRUSTED_KEYS)); }
 
+/* the live feed as a visitor would read it from pages.dev: { index, editions, problems } or null if nothing is deployed */
+export async function readFeed() {
+  const index = await fake.read(E.FEED_PATH);
+  if (index === null) return null;
+  const r = await E.checkFeed(index, (p) => fake.read(p), await trusted());
+  return { indexText: index, index: JSON.parse(index), editions: r.editions, problems: r.problems };
+}
+
 // This plugin version keeps storage for the whole test file, so every test starts from an explicit clean state.
-import { runInDurableObject } from "cloudflare:test";
-import { ledgerStub } from "../src/index.js";
 export async function resetAll() {
+  fake.reset();
   await runInDurableObject(ledgerStub(env), async (inst, state) => {
-    for (const t of ["meta", "editions", "log", "quota", "staged"]) inst.sql.exec(`DELETE FROM ${t}`);
+    for (const t of ["meta", "editions", "log", "quota", "staged", "stale_deployments"]) inst.sql.exec(`DELETE FROM ${t}`);
     await state.storage.deleteAlarm();
     inst.clock = () => Date.now();
+    inst.http = route;
     inst.chain = Promise.resolve();
   });
-  const listed = await env.FEED.list();
-  for (const o of listed.objects) await env.FEED.delete(o.key);
 }

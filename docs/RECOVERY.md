@@ -1,6 +1,6 @@
 # Recovery
 
-Check the state first: the Sender's "Check status" button, or `GET https://submit.<newsdomain>/v1/status`.
+Check the state first: the Sender's "Check status" button, or `GET https://stocklens-news-submit.<account-subdomain>.workers.dev/v1/status`. To see the public feed as a reader does: `node tools/check-feed.mjs https://<name>.pages.dev trusted-keys.json`.
 
 ## A submission timed out or returned 500
 
@@ -8,36 +8,51 @@ The outcome is unknown. Check status, then **send the same file again**. If it w
 
 ## `pending: true` / `last_error` set
 
-The ledger accepted the edition but could not write `feed.json`. The previous feed is still live. Retries run automatically (1, 5, 15, 60 minutes, then hourly). If R2 is down for long, nothing else is needed; when it returns, the next retry publishes. If `last_error` mentions the size limit, the 30-day feed would exceed 4 MiB: withdraw some editions.
+The ledger accepted the edition but could not deploy it to Pages. The previous deployment is still live. Retries run automatically (1, 5, 15, 60 minutes, then hourly).
+- `HTTP 401/403` in the error: the Worker secret `CF_PAGES_TOKEN` is missing, expired or lacks "Cloudflare Pages: Edit". Create a new Pages token and replace the secret in the dashboard (Worker → Settings → Variables and Secrets). The next retry publishes.
+- `HTTP 404` on "read project": `PAGES_PROJECT` or `CF_ACCOUNT_ID` is wrong; fix the GitHub variable and redeploy.
+- "deployment budget": 450 deployments this month; publishing resumes on the 1st (UTC). Visitors keep seeing the current feed.
 
-## `warning: feed object was changed outside the ledger`
+## `rate_limiter_unavailable`
 
-Someone or something wrote `v1/feed.json` directly (dashboard, API token, another Worker). The ledger has already replaced it with its own state. Find out who could write to the bucket: rotate the Cloudflare API tokens and review account members and audit logs.
+The Worker's rate-limit binding is missing or failing, so the Worker refuses everything (by design). Redeploy from `main` (the binding is in `worker/wrangler.toml`); if it persists, check Cloudflare's status page.
+
+## `warning: ... changed outside the ledger`
+
+Someone or something created a deployment in the Pages project (dashboard upload, another token). The ledger replaced it with its own state and deleted it. Find out who could: review account members and audit logs, and rotate the Pages and deploy tokens.
+
+## `superseded_deployments_pending_deletion` > 0
+
+An old deployment could not be deleted yet; it still serves the old (signed) files at its own deployment address, not at the main `pages.dev` address. The alarm retries every 15 minutes. If it persists, delete it in the dashboard (Pages project → Deployments).
 
 ## `state: recovering`
 
-The ledger's storage was empty (for example the Durable Object was deleted) and it is rebuilding itself from the live `feed.json`, verifying every edition's signature, 2 per invocation (continued automatically about once a second). Submissions are refused until it finishes, usually within a minute.
+The ledger's storage was empty and it is rebuilding from the live `pages.dev` feed, verifying every edition's signature a few at a time (continued automatically about once a second). Submissions are refused until it finishes, usually within a minute.
 
 ## `state: unavailable` - "the live feed did not verify"
 
-The ledger is empty and `feed.json` contains something that does not verify against the trusted keys. **Do not change the trusted keys to make it pass.** The feed was tampered with or written by an untrusted key. To start again:
+The ledger is empty and the live feed contains something that does not verify against the trusted keys, or the site answered with something other than the feed or a 404. **Do not change the trusted keys to make it pass.** To start again:
 
-1. In R2, delete or rename `v1/feed.json` (visitors will see no news until step 4).
-2. Set `NEWS_MIN_SEQUENCE` (GitHub environment variable) to a number **above every sequence ever signed**, e.g. the current time in milliseconds, and redeploy. This keeps any old signed edition from being replayed into the new ledger.
-3. The empty ledger starts fresh on the next request.
-4. In News Admin, re-sign and send the editions that should be visible (they get new, higher sequences).
+1. In the Pages project, upload `pages-placeholder/` as a new production deployment (visitors see no news until step 4), and delete the other deployments.
+2. Set `NEWS_MIN_SEQUENCE` (GitHub environment variable) **above every sequence ever signed** - e.g. the current time in milliseconds - and redeploy, so old signed editions can never be replayed into the new ledger.
+3. The empty ledger starts fresh on the next request (it sees the 404).
+4. In News Admin, re-sign and send the editions that should be visible.
 
 ## Lost or compromised signing key
 
-1. Redeploy with `NEWS_PUBLISHING=false` immediately (verify-only).
-2. In News Admin create a new key; replace `NEWS_TRUSTED_KEYS` with the new public key only; raise `NEWS_MIN_SEQUENCE` above every sequence the old key could have signed; redeploy.
-3. Editions in `feed.json` signed by the old key no longer verify for readers that pin the new key; re-sign the editions that should stay visible and send them. Rebuild the Sender page with the new key list (`node sender/build.js ...`).
+1. Redeploy with publishing unticked (verify-only).
+2. Create a new key in News Admin; set `NEWS_TRUSTED_KEYS` to the new public key only; raise `NEWS_MIN_SEQUENCE` above every sequence the old key could have signed; redeploy.
+3. Readers pinned to the new key reject old-key editions; re-sign and send the editions that should stay. Rebuild the Sender page with the new key list.
 4. Turn publishing back on.
+
+## Leaked Pages token
+
+Delete it in Cloudflare (My Profile → API Tokens), create a new one, replace the Worker secret. Then check the Pages project's Deployments list: anything not made by the ledger is replaced at the next publish (or upload `pages-placeholder/` and re-send). Readers still reject any edition not signed by the pinned key.
 
 ## Roll back a Worker deploy
 
-`npx wrangler rollback` (or the dashboard's Deployments tab) restores the previous version. The ledger's data and `feed.json` are not affected by code rollbacks.
+`npx wrangler rollback` (or the dashboard's Deployments tab). The ledger's data and the Pages feed are not affected by code rollbacks.
 
 ## Emergency stop
 
-Fastest: in the Cloudflare dashboard, set the Worker variable `PUBLISHING_ENABLED` to `false`, or disable the route. Visitors keep seeing the current feed. To hide all news from visitors, delete `v1/feed.json` (the GetStockLens page treats a missing feed as "no news").
+Fastest: in the dashboard set the Worker variable `PUBLISHING_ENABLED` to `false` (or disable the `workers.dev` address). Visitors keep seeing the current feed. To hide all news, upload `pages-placeholder/` as the Pages production deployment and delete the others; the GetStockLens page treats a missing feed as "no news".

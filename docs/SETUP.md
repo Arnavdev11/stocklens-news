@@ -1,75 +1,78 @@
-# Owner setup (manual, after review)
+# Owner setup (manual, after review) - free plan, no domain
 
-Nothing in this repository is deployed or enabled. These are the steps **you** take, in order, after you have reviewed and merged the code. Each step changes only the new news resources; none touches GetStockLens, its repository, its workflows or its data.
+Nothing in this repository is deployed or enabled. These are the steps **you** take, in order, after you have reviewed and merged the code. None of them touches GetStockLens, its repository, its workflows or its data, and none costs money.
 
-You will never need to paste a token or key into this repository, an issue, a pull request or a chat. The only secret is the Cloudflare deploy token, which goes into a GitHub *environment* secret.
+You never paste a token or key into this repository, an issue, a pull request or a chat. There are two Cloudflare tokens, each pasted into exactly one place:
 
-## 1. Cloudflare account and domain
+| Token | Lives in | Can do |
+|---|---|---|
+| Deploy token | GitHub environment secret `CLOUDFLARE_DEPLOY_TOKEN` | deploy Worker code |
+| Pages token | Worker secret `CF_PAGES_TOKEN`, set in the Cloudflare dashboard | create/delete deployments of Pages projects in the news account |
 
-1. Create a **separate** Cloudflare account for news (Free plan) and turn on two-factor authentication.
-2. Add a small dedicated domain (about US$10-15 a year) to that account as a Free-plan zone, with its DNS on Cloudflare. Below it is called `<newsdomain>`. Do not use `getstocklens.in` (the deploy tooling refuses it).
-3. Turn on billing notifications. Enabling R2 may ask for a payment method even though this use stays inside the free allowance.
+## 1. Dedicated Cloudflare account (Free)
 
-## 2. R2 bucket for the public feed
+1. Create a **separate** Cloudflare account used only for news. Turn on two-factor authentication. No payment method is needed.
+2. Workers & Pages → pick your free `workers.dev` subdomain if asked (it becomes `<account-subdomain>`).
+3. Note the Account ID (Workers & Pages overview page).
 
-1. R2 → Create bucket `stocklens-news-feed` (automatic location).
-2. Settings → Custom domains → connect `feed.<newsdomain>`. Leave the `r2.dev` URL **disabled**.
-3. Settings → CORS policy:
-   ```json
-   [{ "AllowedOrigins": ["https://getstocklens.in", "https://www.getstocklens.in"], "AllowedMethods": ["GET", "HEAD"], "MaxAgeSeconds": 3600 }]
-   ```
-4. Caching → Cache Rules → create a rule: *Hostname equals `feed.<newsdomain>`* → **Eligible for cache**, Edge TTL **Use cache-control header if present**. (The feed is sent with `Cache-Control: public, max-age=60`.)
-5. Do not create any R2 API tokens. The Worker writes through its binding; nothing else needs write access.
+Why separate: a Pages token cannot be limited to one project, so the account must contain only this Worker and this Pages project.
 
-## 3. WAF rate-limiting rule (first limit layer)
+## 2. Pages project for the public feed
 
-Security → WAF → Rate limiting rules → create one rule (the Free plan allows one):
-- If incoming requests match: *Hostname equals `submit.<newsdomain>`* AND *URI Path starts with `/v1/`*
-- Characteristics: IP. Period: 10 seconds. Requests: 10. Action: Block for 10 seconds.
+1. Workers & Pages → Create → Pages → **Upload assets** (Direct Upload). Project name e.g. `stocklens-news-feed`.
+2. Upload the folder `pages-placeholder/` from this repository (it contains only `404.html`). This creates the project with no feed; the ledger treats the resulting 404 as "nothing published yet".
+3. Note the production address shown, `https://<name>.pages.dev` (if the name was taken, Cloudflare shows a different one: use what it shows).
+4. Do **not** add Functions, a custom domain, or Git integration.
 
-## 4. Cloudflare deploy token
+## 3. Pages token (for the Worker)
 
-My Profile → API Tokens → Create custom token, named `stocklens-news deploy`:
-- Account → **Workers Scripts: Edit** (this account only)
-- Zone → **Workers Routes: Edit** (zone `<newsdomain>` only)
-- Account → **Account Settings: Read** (Wrangler reads account details)
-- TTL: set an end date (for example 90 days) and rotate it. GitHub-hosted runners have changing IP addresses, so IP filtering is not practical for this token.
+My Profile → API Tokens → Create custom token `stocklens-news pages`:
+- Account → **Cloudflare Pages: Edit** - news account only.
+- No other permissions. No IP filter (Workers run on Cloudflare's addresses). Optional end date: if it expires, publishing stops safely (pending) until you set a new one.
 
-If the deploy step reports a missing permission, add only the permission it names. The token cannot read or change R2 objects, DNS, WAF or any other account.
+Keep the token value for step 6; do not save it anywhere else.
+
+## 4. Deploy token (for GitHub)
+
+My Profile → API Tokens → Create custom token `stocklens-news deploy`:
+- Account → **Workers Scripts: Edit** - news account only.
+- If the first deploy reports a missing permission (Wrangler sometimes needs Account → Account Settings: Read), add only that.
+- Set an end date (e.g. 90 days) and rotate.
 
 ## 5. GitHub repository settings (`Arnavdev11/stocklens-news`)
 
-1. Settings → Rules → Rulesets → new branch ruleset for `main`: require a pull request, require the status check `test`, block force pushes and deletions.
-2. Settings → Actions → General: workflow permissions **Read repository contents**; require approval for workflows from outside collaborators; if offered, require actions to be pinned to a full commit SHA.
-3. Settings → Environments → new environment **`cloudflare-production`**:
-   - Required reviewers: you. Deployment branches: `main` only.
-   - Secret: `CLOUDFLARE_DEPLOY_TOKEN` (the token from step 4; paste it only into this GitHub form).
-   - Variables:
-     - `CLOUDFLARE_ACCOUNT_ID` - the news account's ID
-     - `NEWS_SUBMIT_HOST` - `submit.<newsdomain>`
-     - `NEWS_ZONE` - `<newsdomain>`
-     - `NEWS_TRUSTED_KEYS` - the News Admin **public** key list, e.g. `[{"key_id":"k_...","public_key":"MFkw..."}]`
-     - `NEWS_MIN_SEQUENCE` - `0` (see RECOVERY.md for when to raise it)
+1. Settings → Rules → Rulesets → branch ruleset for `main`: require a pull request, require the status check `test`, block force pushes and deletions.
+2. Settings → Actions → General: workflow permissions **Read repository contents**; require approval for outside collaborators; if offered, require actions pinned to a full commit SHA.
+3. Settings → Environments → **`cloudflare-production`**: required reviewer = you; deployment branches = `main` only.
+   - Secret `CLOUDFLARE_DEPLOY_TOKEN` (step 4).
+   - Variables: `CLOUDFLARE_ACCOUNT_ID`; `NEWS_PAGES_PROJECT` (e.g. `stocklens-news-feed`); `NEWS_FEED_URL` (`https://<name>.pages.dev`); `NEWS_TRUSTED_KEYS` (the News Admin **public** key list); `NEWS_MIN_SEQUENCE` = `0`; optionally `NEWS_ALLOWED_ORIGIN` (default `https://getstocklens.in`).
 
 ## 6. First deploy - verify-only
 
-Actions → `deploy-worker` → Run workflow on `main`, type `deploy stocklens-news-submit`, leave **publishing unticked**. Approve the environment when asked. The job runs every test, renders and checks the configuration, then deploys.
-
-Check: `https://submit.<newsdomain>/v1/status` shows `"configured":true,"publishing_enabled":false,"state":"ready"`. The Worker has no `workers.dev` address.
+1. Actions → `deploy-worker` → Run on `main`, type `deploy stocklens-news-submit`, leave **publishing unticked**, approve the environment.
+2. In Cloudflare: Workers & Pages → `stocklens-news-submit` → Settings → Variables and Secrets → add **Secret** `CF_PAGES_TOKEN` = the Pages token (step 3). Secrets survive later deploys.
+3. Open `https://stocklens-news-submit.<account-subdomain>.workers.dev/v1/status`: expect `"configured":true,"publishing_enabled":false`.
+4. Check: Settings → Domains & Routes shows only the `workers.dev` address and no preview URLs.
 
 ## 7. Build your Sender page (on your PC)
 
 ```
-node sender/build.js --submit-url https://submit.<newsdomain> --trusted-keys trusted-keys.json --out StockLensNewsSender.configured.html
+node sender/build.js --submit-url https://stocklens-news-submit.<account-subdomain>.workers.dev --trusted-keys trusted-keys.json --out StockLensNewsSender.configured.html
 ```
 
-`trusted-keys.json` contains the same public key list as `NEWS_TRUSTED_KEYS`. Open the HTML file in your browser: it should show no warning. Use **Check with server only** on a signed edition: the answer should be "publishing is switched off" with the signature verified.
+`trusted-keys.json` = the same public key list as `NEWS_TRUSTED_KEYS`. Open the file in your browser; use **Check with server only** on a signed edition: expect "publishing is switched off" with the signature verified.
 
 ## 8. Turn on publishing (separate approval)
 
-Only when you decide to go live: run `deploy-worker` again with **publishing ticked**. Send one edition and confirm `feed.<newsdomain>/v1/feed.json` contains it.
+Run `deploy-worker` again with **publishing ticked**. Send one edition, then check the public feed as a reader would:
 
-## What comes next (Phase 2, needs separate approval)
+```
+node tools/check-feed.mjs https://<name>.pages.dev trusted-keys.json --origin https://getstocklens.in
+```
 
-- **News Admin:** import the category-wise Word document, show the preview, sign one edition per action (publish, correction, withdrawal) in the format of docs/FORMAT.md, and save the signed file for the Sender.
-- **GetStockLens `#news` page:** read `feed.<newsdomain>/v1/feed.json`, verify every edition against the pinned public key in the browser, and show the six categories with the disclaimer, still behind `NEWS_PUBLIC_DISPLAY_APPROVED`.
+Expect `"ok":true`, one edition, and `"cors_allow_origin":"https://getstocklens.in"`. In the Pages project's Deployments list only one deployment should remain after each publish.
+
+## What comes next (Phase 2, separate approval)
+
+- **News Admin:** Word import, preview, and signing of one edition per action (publish, correction, withdrawal) in the format of docs/FORMAT.md.
+- **GetStockLens `#news` page:** read `https://<name>.pages.dev/v1/feed.json`, verify every edition in the browser against the pinned public key (`checkFeed` in `shared/edition.js`), and show the six categories with the disclaimer, still behind `NEWS_PUBLIC_DISPLAY_APPROVED`.

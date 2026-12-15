@@ -103,44 +103,61 @@ test("trusted key list is checked strictly", async () => {
   assert.equal((await E.importTrustedKeys([])).size, 0);
 });
 
-test("feed: window, order, one edition per date, every signature checked", async () => {
+test("feed: index window and order; every edition file checked against its entry and signature", async () => {
   const k = await makeKey();
   const day = (n) => E.istDate(NOW - n * 86400000);
-  const envs = [];
-  for (const [n, seq] of [[0, 10], [3, 7], [29, 3], [30, 2], [45, 1]]) {
+  const files = new Map(), rows = [];
+  for (const [n, seq] of [[-1, 11], [0, 10], [3, 7], [29, 3], [30, 2], [45, 1]]) {
     const p = publishPayload(k.keyId); p.edition_date = day(n); p.sequence = seq;
-    envs.push(JSON.parse(await E.signEdition(p, k.privateKey)));
+    const text = await E.signEdition(p, k.privateKey), sha = JSON.parse(text).payload_sha256;
+    files.set(E.editionPath(sha), text);
+    rows.push({ edition_date: p.edition_date, sequence: seq, payload_sha256: sha, action: "publish" });
   }
-  const feed = E.buildFeed(envs, NOW, { last_sequence: 10, feed_version: 4 });
-  assert.deepEqual(feed.editions.map((e) => e.payload.edition_date), [day(0), day(3), day(29)]);     // 30 and 45 days old: out
+  const feed = E.buildFeed(rows, NOW, { last_sequence: 11, feed_version: 4 });
+  assert.deepEqual(feed.editions.map((e) => e.edition_date), [day(-1), day(0), day(3), day(29)]);   // 30 and 45 days old: out
   assert.equal(feed.as_of, E.istDate(NOW));
-  const text = E.canonical(feed);
-  assert.equal((await E.checkFeedText(text, k.trusted)).problems.length, 0);
-  const bad = JSON.parse(text); bad.editions[1].payload.items[0].text = "Changed by someone else";
-  assert.match((await E.checkFeedText(E.canonical(bad), k.trusted)).problems.join(" "), /edition 2: .*signature|payload_sha256/);
+  assert.equal(E.buildFeed(rows, NOW + 2 * 86400000, { last_sequence: 11, feed_version: 5 }).editions.length, 3);   // day(29) left the window
+  const text = E.canonical(feed), read = async (path) => files.get(path) ?? null;
+  const ok = await E.checkFeed(text, read, k.trusted);
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.editions.length, 4);
+  assert.equal(ok.editions[1].payload.items[0].text, publishPayload(k.keyId).items[0].text);
+
+  // an edition file changed by someone else
+  const path = feed.editions[1].path, orig = files.get(path);
+  files.set(path, orig.replace(/"text":"[^"]*"/, '"text":"Changed by someone else"'));
+  assert.match((await E.checkFeed(text, read, k.trusted)).problems.join(" "), /payload_sha256|signature/);
+  // an entry pointing at a different (validly signed) edition
+  files.set(path, files.get(feed.editions[2].path));
+  assert.match((await E.checkFeed(text, read, k.trusted)).problems.join(" "), /does not match its feed entry|not a valid|payload_sha256/);
+  files.set(path, orig);
+  // missing file, untrusted key, malformed index
+  files.delete(feed.editions[0].path);
+  assert.match((await E.checkFeed(text, read, k.trusted)).problems.join(" "), /missing/);
+  const other = await makeKey();
+  assert.ok((await E.checkFeed(text, read, other.trusted)).problems.length > 0);
   const dup = JSON.parse(text); dup.editions.push(dup.editions[0]);
-  assert.match((await E.checkFeedText(E.canonical(dup), k.trusted)).problems.join(" "), /two editions/);
+  assert.match(E.checkFeedIndexText(E.canonical(dup)).problems[0], /two editions/);
   const hi = JSON.parse(text); hi.last_sequence = 5;
-  assert.match((await E.checkFeedText(E.canonical(hi), k.trusted)).problems.join(" "), /above the feed/);
-  assert.match((await E.checkFeedText("{}", k.trusted)).problems[0], /not a stocklens-news-feed/);
+  assert.match(E.checkFeedIndexText(E.canonical(hi)).problems[0], /above the feed/);
+  const badPath = JSON.parse(text); badPath.editions[0].path = "v1/editions/../../x.json";
+  assert.match(E.checkFeedIndexText(E.canonical(badPath)).problems[0], /malformed/);
+  assert.match(E.checkFeedIndexText("{}").problems[0], /not a stocklens-news-feed/);
+  assert.match(E.checkFeedIndexText("<html>").problems[0], /not valid JSON/);
 });
 
-test("fast feed builder is byte-identical to canonical(buildFeed)", async () => {
-  const k = await makeKey();
-  const rows = [];
-  for (const [n, seq] of [[-1, 12], [0, 10], [3, 7], [29, 3], [30, 2], [-2, 11]]) {
-    const p = publishPayload(k.keyId); p.edition_date = E.istDate(NOW - n * 86400000); p.sequence = seq;
-    const text = await E.signEdition(p, k.privateKey);
-    rows.push({ edition_date: p.edition_date, sequence: seq, action: "publish", payload_sha256: JSON.parse(text).payload_sha256, envelope: text });
+test("BLAKE3 and the Pages asset hash", async () => {
+  const { blake3Hex, pagesAssetHash } = await import("../shared/blake3.js");
+  const { createBLAKE3 } = await import("hash-wasm");                 // the library Wrangler uses
+  const ref = await createBLAKE3();
+  assert.equal(blake3Hex(new Uint8Array(0)), "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262");
+  for (const n of [1, 63, 64, 65, 1023, 1024, 1025, 2048, 3073, 4096, 5121, 8193, 31744, 65537, 200000]) {
+    const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = i % 251;
+    assert.equal(blake3Hex(b), ref.init().update(b).digest("hex"), "length " + n);
   }
-  for (const now of [NOW, NOW + 86400000 * 2, NOW + 3600000 * 6]) {
-    const info = { last_sequence: 12, feed_version: 9 };
-    const slow = E.buildFeed(rows.map((r) => JSON.parse(r.envelope)), now, info);
-    const fast = E.buildFeedText(rows, now, info);
-    assert.equal(fast.text, E.canonical(slow));
-    assert.equal(fast.contentId, E.feedContentId(slow));
-  }
-  assert.equal(E.buildFeedText([], NOW, { last_sequence: 0, feed_version: 0 }).text, E.canonical(E.buildFeed([], NOW, { last_sequence: 0, feed_version: 0 })));
+  const content = E.utf8('{"x":"\u20b9"}');
+  const b64 = Buffer.from(content).toString("base64");
+  assert.equal(pagesAssetHash(content, "json"), ref.init().update(b64).update("json").digest("hex").slice(0, 32));
 });
 
 test("categories are the six website categories, in order", () => {

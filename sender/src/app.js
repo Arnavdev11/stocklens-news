@@ -8,8 +8,8 @@
   function show(el, cls, text) { el.className = "result " + cls; el.textContent = text; }
   function el(tag, text, cls) { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; }
 
-  const configured = CONFIG.trusted_keys.length > 0 && !/\.invalid$/.test(new URL(CONFIG.submit_url).hostname);
-  $("endpoint").textContent = CONFIG.submit_url;
+  const configured = CONFIG.trusted_keys.length > 0 && !!CONFIG.submit_url;
+  $("endpoint").textContent = CONFIG.submit_url || "none";
   $("keys").textContent = CONFIG.trusted_keys.length ? CONFIG.trusted_keys.map((k) => k.key_id).join(", ") : "none";
   $("build").textContent = CONFIG.build;
   const banner = $("config-banner");
@@ -101,6 +101,8 @@
     not_configured: "The server is not configured yet. Nothing was published.",
     ledger_unavailable: "The server's ledger is unavailable. Nothing was published.",
     quota: "Refused: the hourly or daily limit of accepted editions was reached.",
+    deploy_budget: "Refused: this month's Cloudflare Pages deployment allowance is used up. Nothing can be published until next month.",
+    rate_limiter_unavailable: "Refused: the server's rate limiting is unavailable, so it is refusing all requests. Try again later.",
     cooling_down: "Refused: too many refused editions this hour. Try again next hour.",
     rate_limited: "Too many requests from this connection. Wait a minute and try again.",
   };
@@ -145,6 +147,7 @@
       const res = await fetch(CONFIG.submit_url.replace(/\/$/, "") + "/v1/status", { credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", mode: "cors", redirect: "error" });
       const b = await res.json();
       if (!b.configured) return show(out, "bad", "Server: not configured.");
+      if (b.state !== "ready") return show(out, "warn", "Publishing: " + (b.publishing_enabled ? "ON" : "off") + "\nLedger: " + b.state + (b.error ? "\n" + b.error : ""));
       const lines = [
         "Publishing: " + (b.publishing_enabled ? "ON" : "off"),
         "Ledger: " + b.state,
@@ -152,7 +155,10 @@
         "Feed version: " + b.published_version + (b.pending ? " (version " + b.feed_version + " pending)" : ""),
         "Editions in the 30-day feed: " + b.active_editions,
         "Last published: " + (b.published_at || "never"),
+        "Public feed: " + (b.feed_url || "not set"),
+        "Pages deployments this month: " + b.deployments_this_month + " (" + b.deployment_budget_left + " left)",
       ];
+      if (b.superseded_deployments_pending_deletion) lines.push("Old deployments still to delete: " + b.superseded_deployments_pending_deletion);
       if (b.last_error) lines.push("Last error: " + b.last_error);
       if (b.warning) lines.push("Warning: " + b.warning);
       show(out, b.last_error || b.pending || b.state !== "ready" ? "warn" : "ok", lines.join("\n"));

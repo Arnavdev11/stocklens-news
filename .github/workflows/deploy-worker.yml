@@ -1,11 +1,14 @@
-# Deploys the submit Worker. MANUAL ONLY: never runs on push, pull request or schedule.
+# Deploys the submit Worker (free workers.dev address). MANUAL ONLY: never runs on push, pull request or schedule.
+# It deploys Worker CODE and settings only. It never touches the Pages feed project and never handles the Pages token: the Worker's
+# CF_PAGES_TOKEN secret is set once by the owner in the Cloudflare dashboard (docs/SETUP.md) and is kept across deploys.
 #
 # Safety:
 #  - runs only from main, only when started by hand, only after typing the confirmation phrase;
 #  - uses the "cloudflare-production" environment: the owner configures it with a REQUIRED REVIEWER, so every run waits for
 #    approval; the Cloudflare token is an ENVIRONMENT secret, available to this job only after approval;
 #  - the full test suite runs before the deploy step in the same job;
-#  - the deploy configuration is rendered from the committed, inert worker/wrangler.toml and validated (tools/render-wrangler.mjs);
+#  - the deploy configuration is rendered from the committed, inert worker/wrangler.toml and validated (tools/render-wrangler.mjs:
+#    feed must be https://<name>.pages.dev, no routes, no test addresses);
 #  - publishing is OFF unless "publishing" is set to true for that specific run.
 # Owner setup: docs/SETUP.md. Nothing here is usable until the owner creates the environment, its secret and its variables.
 name: deploy-worker
@@ -45,9 +48,11 @@ jobs:
       - name: Render and validate the deploy configuration
         env:
           NEWS_TRUSTED_KEYS: ${{ vars.NEWS_TRUSTED_KEYS }}
-          NEWS_SUBMIT_HOST: ${{ vars.NEWS_SUBMIT_HOST }}
-          NEWS_ZONE: ${{ vars.NEWS_ZONE }}
           NEWS_MIN_SEQUENCE: ${{ vars.NEWS_MIN_SEQUENCE }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          NEWS_PAGES_PROJECT: ${{ vars.NEWS_PAGES_PROJECT }}
+          NEWS_FEED_URL: ${{ vars.NEWS_FEED_URL }}
+          NEWS_ALLOWED_ORIGIN: ${{ vars.NEWS_ALLOWED_ORIGIN }}
           NEWS_PUBLISHING: ${{ inputs.publishing && 'true' || 'false' }}
         run: node tools/render-wrangler.mjs worker/wrangler.deploy.toml
       - name: Deploy

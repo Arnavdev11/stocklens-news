@@ -21,7 +21,7 @@ export const FEED_FORMAT = "stocklens-news-feed";
 export const VERSION = 1;
 export const AUDIENCE = "getstocklens.in";
 export const MAX_ENVELOPE_BYTES = 64 * 1024;      // one edition; the Worker refuses anything larger before reading it
-export const MAX_FEED_BYTES = 4 * 1024 * 1024;     // the whole 30-day feed
+export const MAX_FEED_BYTES = 256 * 1024;          // the feed index (about 200 bytes per edition)
 export const MAX_ITEMS = 200;                      // items in one edition
 export const MAX_TEXT_CHARS = 1000;                // code points in one item
 export const WINDOW_DAYS = 30;                     // the feed shows editions dated within the last 30 days (IST), today included
@@ -45,6 +45,7 @@ const TOP_KEYS = ["format", "payload", "payload_sha256", "signature", "version"]
 const PAYLOAD_KEYS = ["action", "audience", "document_sha256", "edition_date", "items", "key_id", "sequence", "signed_at"];
 const ITEM_KEYS = ["category", "position", "text"];
 const FEED_KEYS = ["as_of", "audience", "editions", "feed_version", "format", "generated_at", "last_sequence", "version", "window_days"];
+const FEED_ENTRY_KEYS = ["edition_date", "path", "payload_sha256", "sequence"];
 export const KEY_ID_RE = /^k_[0-9a-f]{16}$/;
 export const SHA_RE = /^[0-9a-f]{64}$/;
 export const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -238,69 +239,79 @@ export async function signEdition(payload, privateKey) {
   return canonical(env);
 }
 
-/* ---------- the public feed ---------- */
-/* active editions (envelopes) -> feed object. Only publish editions dated inside the window on IST day of nowMs; newest date first. */
-export function buildFeed(envelopes, nowMs, info) {
-  const today = istDate(nowMs), from = windowStart(today);
-  const editions = envelopes
-    .filter((e) => e.payload.action === "publish" && e.payload.edition_date >= from && dateDays(e.payload.edition_date) <= dateDays(today) + MAX_EDITION_DAYS_AHEAD)
-    .sort((a, b) => (a.payload.edition_date < b.payload.edition_date ? 1 : a.payload.edition_date > b.payload.edition_date ? -1 : b.payload.sequence - a.payload.sequence));
+/* ---------- the public feed ----------
+   The feed is a set of static files on Cloudflare Pages:
+     v1/feed.json                         the index (small; changes on every publish)
+     v1/editions/<payload_sha256>.json    one file per active edition, its exact signed canonical text (never changes)
+   The index lists the active editions: dated within the last 30 IST days (today included) or at most 1 day ahead, newest
+   date first, one per date. The index itself is not signed; every reader verifies each edition file's signature and that it
+   matches its index entry, and ignores anything that does not. */
+export const EDITION_DIR = "v1/editions/";
+export const FEED_PATH = "v1/feed.json";
+export function editionPath(payloadSha256) { return EDITION_DIR + payloadSha256 + ".json"; }
+
+/* rows [{ edition_date, sequence, payload_sha256, action? }] -> the index object for the IST day of nowMs */
+export function buildFeed(rows, nowMs, info) {
+  if (!Number.isSafeInteger(info.last_sequence) || !Number.isSafeInteger(info.feed_version)) throw new Error("feed counters must be safe integers");
+  const today = istDate(nowMs), from = windowStart(today), last = dateDays(today) + MAX_EDITION_DAYS_AHEAD;
+  const editions = rows
+    .filter((r) => (r.action === undefined || r.action === "publish") && r.edition_date >= from && dateDays(r.edition_date) <= last)
+    .sort((a, b) => (a.edition_date < b.edition_date ? 1 : a.edition_date > b.edition_date ? -1 : b.sequence - a.sequence))
+    .map((r) => ({ edition_date: r.edition_date, path: editionPath(r.payload_sha256), payload_sha256: r.payload_sha256, sequence: r.sequence }));
   return {
     format: FEED_FORMAT, version: VERSION, audience: AUDIENCE, window_days: WINDOW_DAYS, as_of: today, generated_at: istStamp(nowMs),
     last_sequence: info.last_sequence, feed_version: info.feed_version, editions,
   };
 }
-/* identifies what visitors see: the editions' payload hashes in feed order (each payload_sha256 fixes that edition's exact
-   content). Tiny and free to compute; used by the ledger to skip needless rewrites. */
+/* identifies what visitors see (each payload_sha256 fixes that edition's exact content); used to skip needless deploys */
 export function feedContentId(feed) { return feed.editions.map((e) => e.payload_sha256).join(","); }
 
-/* Fast path used by the ledger, byte-for-byte identical to canonical(buildFeed(...)) (tested). rows = [{ edition_date, sequence,
-   action, payload_sha256, envelope }] where envelope is the edition's stored CANONICAL text. The texts are joined, never re-parsed or re-serialised,
-   so building even the largest allowed feed costs well under a millisecond of CPU (the Workers Free plan allows 10 ms).
-   Returns { text, contentId } where contentId === feedContentId(feed). */
-export function buildFeedText(rows, nowMs, info) {
-  const today = istDate(nowMs), from = windowStart(today), last = dateDays(today) + MAX_EDITION_DAYS_AHEAD;
-  const kept = rows
-    .filter((r) => r.action === "publish" && r.edition_date >= from && dateDays(r.edition_date) <= last)
-    .sort((a, b) => (a.edition_date < b.edition_date ? 1 : a.edition_date > b.edition_date ? -1 : b.sequence - a.sequence));
-  const content = "[" + kept.map((r) => r.envelope).join(",") + "]", contentId = kept.map((r) => r.payload_sha256).join(",");
-  if (!Number.isSafeInteger(info.last_sequence) || !Number.isSafeInteger(info.feed_version)) throw new Error("feed counters must be safe integers");
-  const text = '{"as_of":' + JSON.stringify(today) + ',"audience":' + JSON.stringify(AUDIENCE) + ',"editions":' + content +
-    ',"feed_version":' + info.feed_version + ',"format":' + JSON.stringify(FEED_FORMAT) + ',"generated_at":' + JSON.stringify(istStamp(nowMs)) +
-    ',"last_sequence":' + info.last_sequence + ',"version":' + VERSION + ',"window_days":' + WINDOW_DAYS + "}";
-  return { text, contentId };
-}
-
-/* text -> { feed, problems }. Checks only the feed's own shape (no edition is checked). Cheap. */
-export function feedShapeProblems(text) {
+/* index text -> { feed, problems }. Checks the index's own shape (no edition file is read). */
+export function checkFeedIndexText(text) {
   if (typeof text !== "string" || utf8(text).length > MAX_FEED_BYTES) return { feed: null, problems: ["feed: missing or too large"] };
   let f; try { f = JSON.parse(text); } catch (e) { return { feed: null, problems: ["feed: not valid JSON"] }; }
   if (!exactKeys(f, FEED_KEYS) || f.format !== FEED_FORMAT || f.version !== VERSION || f.audience !== AUDIENCE || f.window_days !== WINDOW_DAYS ||
       !Array.isArray(f.editions) || !Number.isSafeInteger(f.last_sequence) || !Number.isSafeInteger(f.feed_version) ||
       Number.isNaN(dateDays(f.as_of)) || Number.isNaN(stampMs(f.generated_at))) return { feed: null, problems: ["feed: not a " + FEED_FORMAT + " v1 document"] };
-  const dates = f.editions.map((e) => e && e.payload && e.payload.edition_date);
-  if (new Set(dates).size !== dates.length) return { feed: null, problems: ["feed: two editions for the same date"] };
+  const seen = new Set();
+  for (const [i, e] of f.editions.entries()) {
+    const n = "feed entry " + (i + 1) + ": ";
+    if (!exactKeys(e, FEED_ENTRY_KEYS) || typeof e.payload_sha256 !== "string" || !SHA_RE.test(e.payload_sha256) || e.path !== editionPath(e.payload_sha256) ||
+        typeof e.edition_date !== "string" || Number.isNaN(dateDays(e.edition_date)) || !Number.isSafeInteger(e.sequence) || e.sequence < 1)
+      return { feed: null, problems: [n + "malformed"] };
+    if (seen.has(e.edition_date)) return { feed: null, problems: [n + "two editions for " + e.edition_date] };
+    seen.add(e.edition_date);
+    if (e.sequence > f.last_sequence) return { feed: null, problems: [n + "sequence above the feed's last_sequence"] };
+  }
   return { feed: f, problems: [] };
 }
 
-/* one edition of a shape-checked feed -> problems. Structure, publish-only, sequence bound and signature. */
-export async function feedEditionProblems(f, i, trusted) {
-  const e = f.editions[i], sp = structureProblems(e);
-  if (sp.length) return ["edition " + (i + 1) + ": " + sp[0]];
-  if (e.payload.action !== "publish") return ["edition " + (i + 1) + ": only published editions belong in a feed"];
-  if (e.payload.sequence > f.last_sequence) return ["edition " + (i + 1) + ": sequence above the feed's last_sequence"];
-  const gp = await signatureProblems(e, trusted);
-  return gp.length ? ["edition " + (i + 1) + ": " + gp[0]] : [];
+/* one index entry + the text of its edition file -> { envelope, problems }. The file must be the exact canonical signed edition,
+   a publish, trusted, and agree with the entry (hash, date, sequence). Time rules are not applied: an edition stays valid
+   after its submission window; the window is applied by the index. */
+export async function checkFeedEditionText(entry, text, trusted) {
+  const { envelope, problems } = parseEnvelopeText(text);
+  if (!envelope) return { envelope: null, problems: problems.map((p) => entry.edition_date + ": " + p) };
+  const pl = envelope.payload;
+  if (pl.action !== "publish") return { envelope: null, problems: [entry.edition_date + ": only published editions belong in a feed"] };
+  if (envelope.payload_sha256 !== entry.payload_sha256 || pl.edition_date !== entry.edition_date || pl.sequence !== entry.sequence)
+    return { envelope: null, problems: [entry.edition_date + ": the edition file does not match its feed entry"] };
+  const gp = await signatureProblems(envelope, trusted);
+  return gp.length ? { envelope: null, problems: gp.map((p) => entry.edition_date + ": " + p) } : { envelope, problems: [] };
 }
 
-/* text -> { feed, problems }. Checks the feed's shape and EVERY edition's structure and signature. Time rules are not applied
-   (an edition stays valid after its submission window); the window is applied by buildFeed and by the display. */
-export async function checkFeedText(text, trusted) {
-  const shape = feedShapeProblems(text);
-  if (!shape.feed) return shape;
-  const problems = [];
-  for (let i = 0; i < shape.feed.editions.length; i++) problems.push(...(await feedEditionProblems(shape.feed, i, trusted)));
-  return { feed: problems.length ? null : shape.feed, problems };
+/* the whole feed: index text + a function path -> edition text (or null). -> { feed, editions, problems } */
+export async function checkFeed(indexText, readEdition, trusted) {
+  const idx = checkFeedIndexText(indexText);
+  if (!idx.feed) return { feed: null, editions: [], problems: idx.problems };
+  const editions = [], problems = [];
+  for (const e of idx.feed.editions) {
+    const text = await readEdition(e.path);
+    if (typeof text !== "string") { problems.push(e.edition_date + ": edition file missing"); continue; }
+    const r = await checkFeedEditionText(e, text, trusted);
+    if (r.envelope) editions.push(r.envelope); else problems.push(...r.problems);
+  }
+  return { feed: problems.length ? null : idx.feed, editions, problems };
 }
 
 export function categoryLabel(key) { const c = CATEGORIES.find((x) => x.key === key); return c ? c.label : null; }

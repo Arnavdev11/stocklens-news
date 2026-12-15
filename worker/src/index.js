@@ -1,6 +1,7 @@
 /*
- * stocklens-news-submit - the submission endpoint. It never serves the public feed (visitors read feed.json straight from R2
- * through the feed domain, so their reads never use this Worker's request allowance).
+ * stocklens-news-submit - the submission endpoint, on its free workers.dev address. It never serves the public feed: visitors
+ * read static files from the Cloudflare Pages project (<project>.pages.dev), which never run this Worker, so their reads never
+ * use this Worker's request allowance and cannot exhaust it.
  *
  *   POST    /v1/editions   one signed edition (canonical JSON, at most 64 KiB). No token: the signature is the authorisation.
  *                          Header "X-StockLens-Dry-Run: 1" = verify only, never touch the ledger.
@@ -53,9 +54,15 @@ export async function readBody(request, max) {
 
 export function ledgerStub(env) { return env.LEDGER.get(env.LEDGER.idFromName("ledger-v1")); }
 
-async function rateLimited(limiter, key) {
-  if (!limiter) return false;                     // binding absent (some local runs): the ledger's own quotas still apply
-  try { const { success } = await limiter.limit({ key }); return !success; } catch (e) { return false; }
+/* -> null when allowed, otherwise the refusal. FAILS CLOSED: a missing binding, an error or an unexpected answer refuses the
+   request. (Local tests run with the binding too - Miniflare provides it - so there is no bypass mode.) The binding is
+   approximate and per Cloudflare location; the ledger's quotas are the strict limit behind it. */
+async function rateLimit(limiter, key) {
+  let ok = false;
+  try { ok = !!limiter && typeof limiter.limit === "function" && (await limiter.limit({ key })).success === true; }
+  catch (e) { return refuse(503, "rate_limiter_unavailable", "Rate limiting is unavailable, so the request was refused. Try again later."); }
+  if (!limiter || typeof limiter.limit !== "function") return refuse(503, "rate_limiter_unavailable", "Rate limiting is not configured, so the request was refused.");
+  return ok ? null : refuse(429, "rate_limited", "Too many requests from this address. Wait a minute and try again.");
 }
 
 function summary(env) {
@@ -66,7 +73,8 @@ function summary(env) {
 
 async function submit(request, env) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
-  if (await rateLimited(env.SUBMIT_LIMITER, "submit:" + ip)) return refuse(429, "rate_limited", "Too many requests from this address. Wait a minute and try again.", undefined);
+  const limited = await rateLimit(env.SUBMIT_LIMITER, "submit:" + ip);
+  if (limited) return limited;
   if (!CONTENT_TYPE_RE.test(request.headers.get("content-type") || "")) return refuse(415, "content_type", "Send the edition as application/json (UTF-8).");
   const body = await readBody(request, LIMITS.MAX_BODY_BYTES);
   if (body.response) return body.response;
@@ -97,7 +105,8 @@ export default {
       if (url.pathname === "/v1/status") {
         if (request.method !== "GET") return refuse(405, "method", "Use GET.");
         const ip = request.headers.get("cf-connecting-ip") || "unknown";
-        if (await rateLimited(env.STATUS_LIMITER, "status:" + ip)) return refuse(429, "rate_limited", "Too many requests from this address.");
+        const limited = await rateLimit(env.STATUS_LIMITER, "status:" + ip);
+        if (limited) return limited;
         const cfg = await loadConfig(env);
         if (cfg.error) return reply(200, { configured: false, error: cfg.error });
         return reply(200, await ledgerStub(env).status());
