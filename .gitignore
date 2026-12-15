@@ -1,0 +1,13 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+*.env
+# configured Sender builds are produced locally from the PUBLIC key list; only the unconfigured default build is committed
+sender/*.configured.html
+# never commit News Admin vaults, exported keys or real editions
+*.vault
+*.jwk
+*.pem
+editions/
+worker/wrangler.deploy.toml

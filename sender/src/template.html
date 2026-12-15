@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StockLens News Sender</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<main>
+  <h1>StockLens News Sender</h1>
+  <p class="sub">Sends ONE edition that News Admin has already signed. This page holds no password, token or key; it cannot create or change news.</p>
+
+  <div id="config-banner" class="banner hidden"></div>
+
+  <section class="card">
+    <h2>1. Choose the signed edition file</h2>
+    <div id="drop" class="drop">
+      <p>Drop the <code>.json</code> file saved by News Admin here, or</p>
+      <input id="file" type="file" accept=".json,application/json">
+    </div>
+    <div id="check" class="result hidden"></div>
+  </section>
+
+  <section id="preview" class="card hidden">
+    <h2>2. Check what will be published</h2>
+    <dl class="facts" id="facts"></dl>
+    <h3>Items per category</h3>
+    <table class="counts" id="counts"></table>
+    <div id="items"></div>
+  </section>
+
+  <section id="send" class="card hidden">
+    <h2>3. Send</h2>
+    <label class="confirm"><input id="confirm" type="checkbox"> <span id="confirm-text">I have checked the edition above and want it published.</span></label>
+    <div class="row">
+      <button id="dry" type="button">Check with server only</button>
+      <button id="go" type="button" class="primary" disabled>Send for publishing</button>
+    </div>
+    <div id="outcome" class="result hidden"></div>
+  </section>
+
+  <section class="card">
+    <h2>Server status</h2>
+    <div class="row"><button id="status" type="button">Check status</button></div>
+    <div id="status-out" class="result hidden"></div>
+  </section>
+
+  <footer>
+    <div>Submit address: <code id="endpoint"></code></div>
+    <div>Trusted signing keys: <code id="keys"></code></div>
+    <div>Sender build: <code id="build"></code></div>
+  </footer>
+</main>
+<script>{{SCRIPT}}</script>
+</body>
+</html>
