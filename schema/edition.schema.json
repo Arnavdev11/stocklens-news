@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Arnavdev11/stocklens-news/schema/edition.schema.json",
+  "title": "StockLens signed news edition (v1)",
+  "description": "Informative only. The normative rules are in shared/edition.js and docs/FORMAT.md; they add rules JSON Schema cannot express: the file must be exactly its canonical JSON form, item positions must be 1..n in order, text must pass the character rules, a withdrawal has no items, the payload hash and ECDSA P-256 signature must verify against a trusted key, and the time rules apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "payload", "payload_sha256", "signature", "version"],
+  "properties": {
+    "format": { "const": "stocklens-news-edition" },
+    "version": { "const": 1 },
+    "payload_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "signature": { "type": "string", "pattern": "^[A-Za-z0-9+/]{86}==$", "description": "base64 of the 64-byte IEEE P1363 ECDSA P-256 / SHA-256 signature over the UTF-8 canonical JSON of payload" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "audience", "document_sha256", "edition_date", "items", "key_id", "sequence", "signed_at"],
+      "properties": {
+        "action": { "enum": ["publish", "withdraw"] },
+        "audience": { "const": "getstocklens.in" },
+        "document_sha256": { "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{64}$" }, { "type": "null" }], "description": "SHA-256 of the source Word document for publish; null for withdraw" },
+        "edition_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "IST calendar date the edition is for" },
+        "key_id": { "type": "string", "pattern": "^k_[0-9a-f]{16}$", "description": "k_ + first 16 hex digits of SHA-256 of the signing public key (SPKI DER)" },
+        "sequence": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "strictly increasing across all editions signed with the News Admin" },
+        "signed_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+05:30$" },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["category", "position", "text"],
+            "properties": {
+              "category": { "enum": ["order-wins", "acquisitions", "mergers-jvs", "fundraising", "management-changes", "credit-ratings"] },
+              "position": { "type": "integer", "minimum": 1, "maximum": 200 },
+              "text": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "exact wording; at most 1000 Unicode code points" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

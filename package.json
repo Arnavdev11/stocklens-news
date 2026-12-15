@@ -1,0 +1,24 @@
+{
+  "name": "stocklens-news",
+  "private": true,
+  "version": "0.1.0",
+  "description": "GetStockLens corporate news: signed editions verified by a Cloudflare Worker, published as a read-only feed.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "npm run test:shared && npm run test:sender && npm run test:worker",
+    "test:shared": "node --test tests/*.test.js",
+    "test:sender": "node sender/build.js --check",
+    "test:worker": "vitest run --root worker",
+    "test:e2e": "python3 tests/e2e_sender.py",
+    "build:sender": "node sender/build.js",
+    "bench": "node tools/bench.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
+  }
+}

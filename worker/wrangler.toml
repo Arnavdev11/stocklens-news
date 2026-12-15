@@ -1,0 +1,45 @@
+# stocklens-news-submit - Cloudflare Worker configuration.
+# This file holds NO secrets. The Worker uses bindings only (Durable Object, R2, rate limiter) and needs no API token at runtime.
+# Values marked OWNER are set by the owner at deployment time (docs/SETUP.md). As committed, the Worker refuses every submission:
+# TRUSTED_KEYS is empty and PUBLISHING_ENABLED is "false".
+
+name = "stocklens-news-submit"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Never expose the default *.workers.dev address; the Worker is reached only through the owner's submit.<newsdomain> route.
+workers_dev = false
+preview_urls = false
+
+# OWNER: add the route on the dedicated news domain at deployment time, for example:
+# routes = [ { pattern = "submit.<newsdomain>/v1/*", zone_name = "<newsdomain>" } ]
+
+[vars]
+TRUSTED_KEYS = "[]"            # OWNER: '[{"key_id":"k_...","public_key":"<base64 SPKI>"}]' - the PUBLIC key shown by News Admin
+PUBLISHING_ENABLED = "false"   # OWNER: "true" only when production publishing is separately authorised
+MIN_SEQUENCE = "0"             # replay floor; raise it after any ledger reset (docs/RECOVERY.md)
+FEED_OBJECT_KEY = "v1/feed.json"
+
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "Ledger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ledger"]   # SQLite-backed: the only Durable Object storage available on the Workers Free plan
+
+[[r2_buckets]]
+binding = "FEED"
+bucket_name = "stocklens-news-feed"   # OWNER: create this bucket; serve it read-only through feed.<newsdomain>
+
+# Per-IP limit inside the Worker (second layer; the first is the WAF rate-limiting rule on the zone).
+[[ratelimits]]
+name = "SUBMIT_LIMITER"
+namespace_id = "41001"
+simple = { limit = 5, period = 60 }
+
+# Read-only status endpoint: a separate, more generous per-IP allowance.
+[[ratelimits]]
+name = "STATUS_LIMITER"
+namespace_id = "41002"
+simple = { limit = 30, period = 60 }
