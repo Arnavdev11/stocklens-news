@@ -74,7 +74,7 @@
   - withdrawal of an unsigned date refused.
 - **Duplicates:** both copies are blocked until one is rejected; mixed DOCX and paste sources give the list hash.
 - **Signing re-checks rights:** an approved item whose rights were changed afterwards is refused at signing.
-- **Edits:** text cannot be edited while approved; bad NSE symbols and control characters are refused.
+- **Edits:** text cannot be edited while approved; control characters in the item **text** are refused. NSE symbol and company are free text and are never refused: any value is kept as entered ("anything goes!"); control characters in them are removed and values over 60 / 300 characters shortened, each with a note on the item.
 - **Old edition dates** are refused by Phase 1's time rules.
 
 **IPC handlers (plain Node, the same code the app runs):**
