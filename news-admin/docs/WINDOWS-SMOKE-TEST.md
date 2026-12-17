@@ -49,6 +49,8 @@ The build prints `BUILD CHECK: PASS`, the fuse list and the SHA-256. The `.exe` 
 | Step | Expected |
 |---|---|
 | Import → Word document → your daily `.docx` | Report: items per category (sample: 47 = 9/5/7/13/10/3), problems and notes, and any held-back "Expansion / Capex" / "Other news" lines listed and **not** imported. Edition date taken from the title. |
+| Import `StockLens_Word_Import_Test.docx` and `StockLens_Word_Import_Test_Numbered.docx` (the two files that failed) | Each numbered-list paragraph (Word's Numbering button or the "List Number" / "List Bullet" style) under a category heading is imported. The report must **not** show "not a numbered list item". Ordinary explanatory paragraphs appear under Notes as "ignored (explanatory text…)". Lines whose "1." was typed by hand appear under Problems as "typed numbering"; that is expected. |
+| Import the repository's `news-admin/test/fixtures/docx/list-number-style.docx` (tick "Use the edition date above") | 8 items (Order Wins 2, Acquisitions 1, Mergers & JVs 1, Fundraising 2, Management Changes 1, Credit Ratings 1), 2 held back, 1 explanatory paragraph ignored. |
 | Import a spreadsheet whose Category column differs from the chosen batch category | Every row gets the batch category; each differing row shows a note. Rows marked Expansion / Capex or Other are held back. |
 | Paste a few lines | One item per line; "1." / "-" markers removed and noted. |
 

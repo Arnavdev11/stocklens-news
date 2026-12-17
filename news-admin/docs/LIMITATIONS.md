@@ -15,7 +15,7 @@
 
 - **Old web-vault items are not migrated.** Migration carries the signing key and its sequence, not the web app's items: those use 14 categories and a different model.
 - **One spreadsheet sheet.** Only the first worksheet of an `.xlsx` is read. Formulas are read as their cached values; dates in the optional Date column are informational only.
-- **DOCX layout assumptions.** Items must be Word list paragraphs under recognised headings. Typed numbering ("1. …") in non-list paragraphs is reported, not imported. Tables, text boxes and footnotes are ignored.
+- **DOCX layout assumptions.** Items must be Word list paragraphs under recognised headings. Direct numbering, "List Number"/"List Bullet" and styles based on them all count. Typed numbering ("1. …") in non-list paragraphs is reported, not imported. Sub-level list entries are ignored, with a note. Tables, text boxes and footnotes are ignored. The test documents were made with python-docx using Word's own template, not saved by Microsoft Word itself.
 - **Duplicate detection is wording-based**, and the near-duplicate rule applies only where a company name has been entered (nothing is extracted). Two differently worded reports of the same announcement may both pass with only a warning or none.
 - **"Independent wording" is only machine-checked** when the owner pastes the source excerpt (the 8-consecutive-word rule). It is not a legal review: the rights status is the owner's own decision.
 - **Idle lock timing.** The vault locks after 15 idle minutes, checked once a minute, so it can stay open up to 16 minutes.

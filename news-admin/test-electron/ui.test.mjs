@@ -123,6 +123,22 @@ test("create the vault, import a Word document, review, approve, sign, lock", as
   await page.locator("#vault-open:not(.hidden)").waitFor();
 });
 
+test("UI import of a real Word file using the built-in List Number style (python-docx fixture)", async () => {
+  await page.click('#tabs button[data-tab="import"]');
+  await page.fill("#imp-date", TODAY);
+  await page.locator("#imp-docx-usedate").check();
+  await pick("open", path.join(STAGE, "test-electron", "fixtures", "docx", "list-number-style.docx"));
+  await page.click("#imp-docx-btn");
+  await page.locator("#imp-report").filter({ hasText: "8 item(s) imported" }).waitFor({ timeout: 20000 });
+  const rep = await text("#imp-report");
+  assert.match(rep, /2 held back/);
+  assert.match(rep, /Expansion \/ Capex: Theta Cement/);
+  assert.match(rep, /explanatory text/);
+  assert.doesNotMatch(rep, /not a numbered list item/);
+  await page.locator("#imp-docx-usedate").uncheck();
+  await page.click('#tabs button[data-tab="vault"]');
+});
+
 test("backup from the UI writes an encrypted file only", async () => {
   const out = path.join(tmp, "backup.vault");
   await pick("save", out);

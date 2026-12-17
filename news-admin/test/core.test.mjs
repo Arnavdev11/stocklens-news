@@ -38,7 +38,8 @@ test("DOCX: unknown headings and stray paragraphs are reported, never guessed", 
   const r = importDocx(makeDocx([["h", "1. Order Wins"], ["i", "A Ltd \u2013 order."], ["h", "2. Dividends"], ["i", "B Ltd \u2013 dividend."], ["p", "a loose remark"], ["h", "3. Credit Rating"], ["i", "C Ltd \u2013 rated."]]));
   assert.deepEqual(r.items.map((i) => i.text), ["A Ltd \u2013 order.", "C Ltd \u2013 rated."]);
   assert.match(r.problems.join(" "), /Unknown heading "2\. Dividends"/);
-  assert.match(r.problems.join(" "), /not a numbered list item/);
+  assert.ok(!r.problems.join(" ").includes("a loose remark"));                         // explanatory text is not a problem ...
+  assert.match(r.notes.join(" "), /ignored \(explanatory text, not a list item\): "a loose remark"/);   // ... it is noted and ignored
 });
 
 test("DOCX: hostile files refused (not docx, macros, zip bomb, encrypted, damaged)", () => {

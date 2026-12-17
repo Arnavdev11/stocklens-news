@@ -1,28 +1,34 @@
 # News Admin - test report
 
 - **Date:** 18 December 2026.
-- **Branch:** `feat/phase2-news-admin` (two local commits), based on `feat/phase1-news-pipeline` at `08daaa6`.
-- **Revision:** company-name extraction removed (second commit); all suites re-run on the final code.
+- **Branch:** `feat/phase2-news-admin` (local commits only), based on `feat/phase1-news-pipeline` at `08daaa6`.
+- **Revisions:** company-name extraction removed; **DOCX list detection fixed** (numbering inherited from paragraph styles such as Word's "List Number"); all suites re-run on the final code.
 - **Environment:** Linux x64; Node v22.23.5 / npm 10.9.9; Electron 45.8.1 (Chromium OS sandbox active, as an unprivileged user); xvfb.
 - **Command:** `news-admin/scripts/test-all.sh`. Every suite below ran in one pass and finished with `ALL NEWS ADMIN TESTS PASSED`.
 
 | # | Suite | Result |
 |---|---|---|
-| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **36 / 36 pass** |
-| 2 | Electron UI tests: Playwright drives the real app (`scripts/test-electron.sh`) | **4 / 4 pass** |
+| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **41 / 41 pass** |
+| 2 | Electron UI tests: Playwright drives the real app (`scripts/test-electron.sh`) | **5 / 5 pass** |
 | 3 | OS-level network test: strace of all processes + empty network namespace (`scripts/test-network.py`) | **10 / 10 checks pass** |
 | 4 | Packaged-build test (`scripts/test-packaged.py`) | **10 / 10 checks pass** |
 | 5 | Phase 1 compatibility through the real, unchanged Phase 1 Worker (`scripts/test-phase1-compat.mjs`) | **10 / 10 checks pass** |
 | 6 | Frozen Phase 1 suite (`npm test`), with `news-admin/` present | **17 / 17 + Sender build check + 29 / 29 Worker tests pass** |
 | 7 | Windows build (`scripts/build-win.mjs`) | **BUILD CHECK: PASS** (fuses read back from the `.exe`; packaged file list clean) |
 
-**Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,482,843 bytes, SHA-256 `afbd46aeca94fb973e9f04f21d6c747b7a4e2eab5a3e28d1563308162979966e`. It is unsigned and was not run on Windows; see WINDOWS-SMOKE-TEST.md.
+**Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,483,641 bytes, SHA-256 `9a6ed2872d1300a86fc448f8adf02058087a43c17cea64f524f32cfe839edaae`. It is unsigned and was not run on Windows; see WINDOWS-SMOKE-TEST.md.
 
-## 1. Node tests (36)
+## 1. Node tests (41)
 
 **Input parsing:**
 - **DOCX (synthetic):** six categories, exact wording (₹, Hindi), held-back sections, title date, subtitle ignored.
-- **DOCX problems:** unknown headings and stray paragraphs are reported, never guessed.
+- **DOCX problems:** unknown headings are reported (their items never imported); explanatory paragraphs are ignored with a note.
+- **Real Word files made with python-docx** (`docx-styles.test.mjs`, 5 tests):
+  - built-in "List Number" items under Heading 1 headings (numbering inherited from the style), with a "List Bullet" item;
+  - typed bold numbered headings; a custom style based on "List Number"; numbering switched off (numId 0); a sub-level entry; typed "1." numbering; an unknown heading;
+  - headings numbered by Word itself;
+  - numbering set directly on the paragraph (the sample's layout);
+  - the style and numbering resolution details, including a style cycle.
 - **Hostile files are refused:** not a docx, macros, a 40 MB zip bomb, the encrypted flag, a truncated file.
 - **The owner's real sample** (on this machine only; not committed): 47 items, 9/5/7/13/10/3; no problems; every text passes Phase 1's text rules.
 - **Title dates:** valid and invalid.
@@ -116,7 +122,7 @@
 - the hardened window, session and switch settings are present;
 - no key material in any `news-admin` file.
 
-## 2. Electron UI tests (4), OS sandbox active
+## 2. Electron UI tests (5), OS sandbox active
 
 1. **Window security:**
    - the window preferences read back from the running app: sandbox, contextIsolation, no nodeIntegration, no webview, `app://ui/index.html`;
@@ -134,8 +140,9 @@
    - sign and save; **Phase 1 accepts the saved file**;
    - History lists it;
    - lock; tabs disabled; wrong password refused; reopen.
-3. **Backup from the UI:** an encrypted file only, with no news text and no wrapped key.
-4. **Navigation:** navigating away (from the page or from main) is refused, and the URL stays `app://ui/index.html`.
+3. **UI import of a real Word file in the "List Number" style:** 8 items, 2 held back, explanatory text noted, no "not a numbered list item".
+4. **Backup from the UI:** an encrypted file only, with no news text and no wrapped key.
+5. **Navigation:** navigating away (from the page or from main) is refused, and the URL stays `app://ui/index.html`.
 
 ## 3. OS-level network test
 
