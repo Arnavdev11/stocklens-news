@@ -1,0 +1,6 @@
+# build outputs are produced outside the repository; never commit executables or vaults
+*.exe
+*.vault
+dist/
+__pycache__/
+*.pyc

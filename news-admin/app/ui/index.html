@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>StockLens News Admin</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">StockLens News Admin <span class="offline">offline</span></div>
+  <div id="status-line" class="status-line">Starting...</div>
+  <nav id="tabs">
+    <button data-tab="vault" class="active">Vault</button>
+    <button data-tab="import">Import</button>
+    <button data-tab="review">Review</button>
+    <button data-tab="edition">Edition</button>
+    <button data-tab="history">History</button>
+  </nav>
+</header>
+<main>
+  <div id="message" class="message hidden" role="status"></div>
+
+  <!-- ================================================================ Vault -->
+  <section id="tab-vault" class="tab">
+    <div id="vault-none" class="card hidden">
+      <h2>Start</h2>
+      <p>No vault on this computer yet. Choose one:</p>
+      <div class="grid3">
+        <div><h3>Create a new vault</h3>
+          <label>Password (12+ characters)<input id="create-pw" type="password" autocomplete="new-password"></label>
+          <label>Repeat password<input id="create-pw2" type="password" autocomplete="new-password"></label>
+          <button id="create-btn" class="primary">Create vault and signing key</button></div>
+        <div><h3>Migrate from the web News Admin</h3>
+          <p class="small">Keeps your existing signing key (the public key already trusted by the Worker). Uses the same password.</p>
+          <label>Web vault password<input id="migrate-pw" type="password" autocomplete="off"></label>
+          <button id="migrate-btn">Choose web vault file...</button></div>
+        <div><h3>Restore a backup</h3>
+          <label>Backup password<input id="restore-pw-0" type="password" autocomplete="off"></label>
+          <button id="restore-btn-0">Choose backup file...</button></div>
+      </div>
+    </div>
+    <div id="vault-locked" class="card hidden">
+      <h2>Open the vault</h2>
+      <label>Password<input id="open-pw" type="password" autocomplete="current-password"></label>
+      <button id="open-btn" class="primary">Open</button>
+      <details><summary>Restore a backup instead</summary>
+        <label>Backup password<input id="restore-pw-1" type="password" autocomplete="off"></label>
+        <button id="restore-btn-1">Choose backup file...</button>
+        <p class="small">The current vault is kept as a "before-restore" copy in the data folder.</p></details>
+    </div>
+    <div id="vault-open" class="hidden">
+      <div class="card">
+        <h2>Vault <button id="lock-btn" class="right">Lock</button></h2>
+        <p class="small">Data folder: <code id="data-dir"></code>. The vault locks itself after <span id="idle-min"></span> minutes without use.</p>
+        <div class="row"><button id="backup-btn">Save encrypted backup...</button></div>
+      </div>
+      <div class="card">
+        <h2>Signing key</h2>
+        <p id="key-none" class="hidden">No signing key. <button id="key-create-btn">Create signing key</button></p>
+        <dl class="facts" id="key-facts"></dl>
+        <h3>Trusted keys (public - for the Worker's NEWS_TRUSTED_KEYS and the Sender build)</h3>
+        <textarea id="trusted" readonly rows="3"></textarea>
+        <div class="row"><button id="export-trusted-btn">Save trusted-keys.json...</button></div>
+        <details><summary>Rotate the signing key</summary>
+          <p class="small">Creates a new key; the old private key is destroyed and its public key listed as retired. Until the Worker trusts the new public key, editions signed with it are refused. Sequence numbers keep increasing.</p>
+          <label>Vault password<input id="rotate-pw" type="password" autocomplete="off"></label>
+          <label>Type ROTATE<input id="rotate-confirm" autocomplete="off"></label>
+          <button id="rotate-btn" class="danger">Rotate signing key</button></details>
+      </div>
+      <div class="card">
+        <details><summary>Change the vault password</summary>
+          <label>Current password<input id="pw-cur" type="password" autocomplete="current-password"></label>
+          <label>New password<input id="pw-new" type="password" autocomplete="new-password"></label>
+          <label>Repeat new password<input id="pw-new2" type="password" autocomplete="new-password"></label>
+          <button id="pw-btn">Change password</button></details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ Import -->
+  <section id="tab-import" class="tab hidden">
+    <div class="card">
+      <h2>Import</h2>
+      <div class="row">
+        <label>Edition date<input id="imp-date" type="date"></label>
+        <label>Category for spreadsheet / pasted / typed items<select id="imp-cat"></select></label>
+      </div>
+      <p class="small">Expansion / Capex and Other news are held back: they are listed below after an import, never imported, never put under another category.</p>
+    </div>
+    <div class="grid3">
+      <div class="card"><h3>Word document (.docx)</h3>
+        <p class="small">Categories come from the document's headings. The edition date is taken from the title unless you tick below.</p>
+        <label class="inline"><input id="imp-docx-usedate" type="checkbox"> Use the edition date above instead of the title's date</label>
+        <button id="imp-docx-btn" class="primary">Choose Word document...</button></div>
+      <div class="card"><h3>Spreadsheet (.xlsx / .csv)</h3>
+        <p class="small">Needs a "Headline" column. The category chosen above is used for every row, even if the file's Category column differs (each difference is noted).</p>
+        <button id="imp-sheet-btn" class="primary">Choose spreadsheet...</button></div>
+      <div class="card"><h3>Paste</h3>
+        <textarea id="imp-paste" rows="6" placeholder="One item per line"></textarea>
+        <button id="imp-paste-btn" class="primary">Import pasted lines</button></div>
+    </div>
+    <div class="card"><h3>Type one item</h3>
+      <textarea id="imp-one" rows="2"></textarea><button id="imp-one-btn">Add item</button></div>
+    <div id="imp-report" class="card hidden"></div>
+  </section>
+
+  <!-- ================================================================ Review -->
+  <section id="tab-review" class="tab hidden">
+    <div class="card row">
+      <label>Edition date<input id="rev-date" type="date"></label>
+      <label>Status<select id="rev-status"><option value="">All</option><option value="draft">Draft</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></label>
+      <button id="rev-refresh">Refresh</button>
+      <span id="rev-count" class="small"></span>
+    </div>
+    <div id="rev-list"></div>
+  </section>
+
+  <!-- ================================================================ Edition -->
+  <section id="tab-edition" class="tab hidden">
+    <div class="card row">
+      <label>Edition date<input id="ed-date" type="date"></label>
+      <button id="ed-preview-btn">Preview</button>
+    </div>
+    <div id="ed-preview" class="card hidden"></div>
+    <div class="card">
+      <h3>Withdraw a signed edition</h3>
+      <p class="small">Signs a withdrawal for the edition date above. After it is sent, that date disappears from the website.</p>
+      <label>Type WITHDRAW<input id="ed-withdraw-confirm" autocomplete="off"></label>
+      <button id="ed-withdraw-btn" class="danger">Sign withdrawal...</button>
+    </div>
+  </section>
+
+  <!-- ================================================================ History -->
+  <section id="tab-history" class="tab hidden">
+    <div class="card"><h2>Signed editions</h2><div id="hist-editions"></div></div>
+    <div class="card"><h2>Imports</h2><div id="hist-batches"></div></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

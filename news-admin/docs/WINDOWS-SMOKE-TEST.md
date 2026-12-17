@@ -1,0 +1,81 @@
+# Windows smoke test (manual, about 30 minutes)
+
+Use a Windows 10/11 x64 PC, signed in as a **standard (non-administrator)** user. Nothing here touches GetStockLens, Cloudflare or GitHub.
+
+## 0. Get the program
+
+**Either** use the `.exe` delivered with this review package. First check its SHA-256 matches the one in the test report: open PowerShell and run `Get-FileHash .\StockLensNewsAdmin-0.2.0-portable-x64.exe -Algorithm SHA256`.
+
+**Or** build it yourself. You need Node 22 and Git.
+
+```
+git checkout feat/phase2-news-admin
+node news-admin/scripts/build-win.mjs
+```
+
+The build prints `BUILD CHECK: PASS`, the fuse list and the SHA-256. The `.exe` is written to the folder `..\stocklens-news-admin-build\dist\`, beside the repository and outside it.
+
+## 1. Start without administrator rights
+
+| Step | Expected |
+|---|---|
+| Double-click the `.exe` | SmartScreen may say "Windows protected your PC" (the program is unsigned): choose More info → Run anyway. **No UAC (administrator) prompt** appears. The window "StockLens News Admin" opens with the "offline" badge. |
+| Start it a second time while it runs | No second window (single instance). |
+| From PowerShell: `& .\StockLens*.exe --remote-debugging-port=9222` | It refuses to start (exits). |
+
+## 2. Network: confirm nothing goes out
+
+1. Open **Resource Monitor** (`resmon`) → Network tab → tick the News Admin processes, or run `Get-NetTCPConnection | ? OwningProcess -in (Get-Process "StockLens*").Id` in PowerShell.
+2. Use the app through steps 3-6.
+
+**Expected:** no TCP connections and no listening ports belong to the News Admin processes at any time.
+
+**Optional stronger check:** add a Windows Defender Firewall **outbound block** rule for the `.exe`, or simply disconnect Wi-Fi/Ethernet. Everything below must still work.
+
+## 3. Vault
+
+| Step | Expected |
+|---|---|
+| Create a vault with a 12+ character password | "Vault and signing key created"; a key id `k_…` is shown, and Trusted keys shows the public key list. |
+| Lock, then open with a wrong password | "wrong password or damaged file". |
+| Open with the right password | Opens. |
+| **Or, to keep your existing signing key:** on first start choose "Migrate from the web News Admin" and pick your web vault file | The same key id as your web News Admin; the trusted public key is unchanged. |
+| Save encrypted backup… | A `.vault` file. Open it in Notepad: only base64 ciphertext; no news text, no key. |
+| Change password, lock, open with the new one | Works; the old password is refused. |
+| Data folder | `%APPDATA%\StockLens News Admin\vault\` contains `news-admin.vault` (and `.prev` after a second save). Nothing else is written outside it except files you choose. |
+
+## 4. Import
+
+| Step | Expected |
+|---|---|
+| Import → Word document → your daily `.docx` | Report: items per category (sample: 47 = 9/5/7/13/10/3), problems and notes, and any held-back "Expansion / Capex" / "Other news" lines listed and **not** imported. Edition date taken from the title. |
+| Import a spreadsheet whose Category column differs from the chosen batch category | Every row gets the batch category; each differing row shows a note. Rows marked Expansion / Capex or Other are held back. |
+| Paste a few lines | One item per line; "1." / "-" markers removed and noted. |
+
+## 5. Review
+
+| Step | Expected |
+|---|---|
+| Every new item | Status draft, rights **needs-check**; Approve is refused with a needs-check message. |
+| Set rights to not-cleared → Approve | Refused. |
+| Set licensed without evidence → Approve | Refused ("record the licence or permission evidence"). |
+| Set public-filing, leave company / NSE symbol / source empty → Approve | Approved, with a warning that a public filing is not permission to republish. |
+| Paste the filing's own wording in "Source excerpt", where your text copies 8+ consecutive words → Approve | Refused. |
+| Company field | Pre-filled where found (e.g. "Coal India"), empty where not; never required. |
+| Same wording twice on one date | Both blocked until one is rejected. |
+
+## 6. Sign
+
+| Step | Expected |
+|---|---|
+| Edition → Preview for the date | Counts per category, items in order, next sequence, document_sha256; Sign is enabled only after ticking the confirmation box. |
+| Sign and save… | A `stocklens-edition-<date>-<sequence>.json` file. |
+| Save trusted-keys.json (Vault tab), build a Sender page with it: `node sender/build.js --submit-url https://stocklens-news-submit.example.workers.dev --trusted-keys trusted-keys.json --out check.html`, open `check.html` and load the signed file | "Signature verified locally": Phase 1 compatibility, checked without sending anything (don't press Send; that address is a placeholder). |
+| Withdraw (type WITHDRAW) for that date | A `stocklens-withdraw-…json` file that the Sender also verifies. |
+| History | Both signed files listed; "Save copy…" writes an identical file. |
+
+## 7. Idle lock and exit
+
+Leave the app untouched for 16 minutes: it returns to "Open the vault". Close the window: the process exits.
+
+Please send back the step numbers that did not behave as expected, with any message shown.
