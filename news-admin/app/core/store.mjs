@@ -2,7 +2,6 @@
 // Main process only. Every function that changes the state validates its input and leaves the state unchanged on error.
 import * as P1 from "./phase1.mjs";
 import { isCategory, CATEGORY_KEYS, labelOf } from "./categories.mjs";
-import { extractCompany } from "./company.mjs";
 import { RIGHTS, DEFAULT_RIGHTS, rightsCheck } from "./rights.mjs";
 import { duplicateCheck } from "./dedupe.mjs";
 import { documentSha256, KINDS } from "./sources.mjs";
@@ -10,8 +9,7 @@ import { checkRecord, publicEntry } from "./vault.mjs";
 
 export const APP = "stocklens-news-admin-desktop";
 export const SCHEMA = 1;
-export const LIMITS = Object.freeze({ COMPANY: 120, SYMBOL: 20, SOURCE_REF: 500, EXCERPT: 5000, EVIDENCE: 1000, NOTE: 500, ITEMS: 20000, BATCHES: 5000, EDITIONS: 5000, LOG: 2000 });
-const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&.\-]{0,19}$/;
+export const LIMITS = Object.freeze({ COMPANY: 300, SYMBOL: 60, SOURCE_REF: 500, EXCERPT: 5000, EVIDENCE: 1000, NOTE: 500, ITEMS: 20000, BATCHES: 5000, EDITIONS: 5000, LOG: 2000 });
 const ID_RE = /^[a-z]_[0-9a-f]{16}$/;
 
 export class UserError extends Error {}               // safe, specific messages for the owner
@@ -28,12 +26,16 @@ function str(v, max, what) {
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s)) throw new UserError(what + " contains control characters.");
   return s;
 }
-function symbol(v) {
-  const s = str(v, LIMITS.SYMBOL, "NSE symbol");
-  if (s === null) return null;
-  const u = s.toUpperCase();
-  if (!SYMBOL_RE.test(u)) throw new UserError("NSE symbol may contain only letters, digits, &, . and - (or leave it empty).");
-  return u;
+/* Optional fields (company name, NSE symbol): kept exactly as entered or imported - no format rules, never required, never an
+   error. Only surrounding spaces are trimmed; control characters are removed and over-long values shortened, with a note. */
+function optional(v, max, what, notes) {
+  if (v === null || v === undefined) return null;
+  let s = String(v).normalize("NFC").trim();
+  const cleaned = s.replace(/[\u0000-\u001f\u007f]/g, "");
+  if (cleaned !== s && notes) notes.push(what + ": control characters were removed.");
+  s = cleaned;
+  if ([...s].length > max) { s = [...s].slice(0, max).join("").trim(); if (notes) notes.push(what + " was longer than " + max + " characters and was shortened."); }
+  return s || null;
 }
 
 export function emptyState(t = now()) {
@@ -88,18 +90,16 @@ export function addBatch(st, { kind, name, sha256, editionDate, category, result
     report: { problems: result.problems.slice(0, 200), notes: result.notes.slice(0, 200), held_back: result.held_back.slice(0, 500).map((h) => ({ label: h.label, text: String(h.text).slice(0, 300) })) } };
   const added = [];
   for (const r of result.items) {
-    const auto = extractCompany(r.text);
-    let sym = null; const notes = [...(r.notes || [])];
-    try { sym = symbol(r.nse_symbol); } catch (e) { notes.push("NSE symbol \"" + String(r.nse_symbol).slice(0, 20) + "\" from the file was not valid and was left empty."); }
-    let company = null;
-    try { company = str(r.company, LIMITS.COMPANY, "Company") ; } catch (e) { notes.push("Company from the file was not usable and was left empty."); }
+    const notes = [...(r.notes || [])];
+    const sym = optional(r.nse_symbol, LIMITS.SYMBOL, "NSE symbol", notes);
+    const company = optional(r.company, LIMITS.COMPANY, "Company", notes);
     let sourceRef = null;
     try { sourceRef = str(r.source_ref, LIMITS.SOURCE_REF, "Source reference"); } catch (e) { notes.push("Source reference from the file was not usable and was left empty."); }
     if (r.origin && r.origin.file_date && r.origin.file_date !== editionDate) notes.push("The file's Date \"" + String(r.origin.file_date).slice(0, 20) + "\" differs from the edition date " + editionDate + ".");
     const textIssues = P1.textProblems(r.text);
     const it = {
       id: id("n"), batch_id: batch.id, source: { kind, sha256 }, order: ++st.order, edition_date: editionDate, category: r.category,
-      text: r.text, imported_text: r.text, company: company || auto.company, company_auto: auto.company ? { company: auto.company, confidence: auto.confidence } : null,
+      text: r.text, imported_text: r.text, company,
       nse_symbol: sym, source_ref: sourceRef, source_excerpt: null, rights: DEFAULT_RIGHTS, licence_evidence: null, status: "draft",
       notes: notes.concat(textIssues.map((p) => "Text check: " + p)), origin: r.origin || {}, created_at: P1.istStamp(now()), updated_at: P1.istStamp(now()), approved_at: null, signed_in: [],
     };
@@ -133,8 +133,8 @@ export function updateItem(st, itemId, fields) {
     if (k === "text") { const s = str(v, 1000, "Text"); if (!s) throw new UserError("The text cannot be empty."); next.text = s; }
     else if (k === "category") { if (!isCategory(v)) throw new UserError("Choose one of the six categories."); next.category = v; }
     else if (k === "edition_date") { if (typeof v !== "string" || Number.isNaN(P1.dateDays(v))) throw new UserError("Choose a valid edition date."); next.edition_date = v; }
-    else if (k === "company") next.company = str(v, LIMITS.COMPANY, "Company");
-    else if (k === "nse_symbol") next.nse_symbol = symbol(v);
+    else if (k === "company") next.company = optional(v, LIMITS.COMPANY, "Company", it.notes);
+    else if (k === "nse_symbol") next.nse_symbol = optional(v, LIMITS.SYMBOL, "NSE symbol", it.notes);
     else if (k === "source_ref") next.source_ref = str(v, LIMITS.SOURCE_REF, "Source reference");
     else if (k === "source_excerpt") next.source_excerpt = str(v, LIMITS.EXCERPT, "Source excerpt");
     else if (k === "licence_evidence") next.licence_evidence = str(v, LIMITS.EVIDENCE, "Licence evidence");
@@ -151,8 +151,6 @@ export function reviewOf(st, it) {
   const textIssues = P1.textProblems(it.text);
   const blocks = [...textIssues.map((p) => "Text: " + p), ...r.blocks, ...d.blocks];
   const warnings = [...r.warnings, ...d.warnings];
-  if (!it.company) warnings.push("No company name (optional).");
-  else if (it.company_auto && it.company === it.company_auto.company && it.company_auto.confidence !== "high") warnings.push("Company name was extracted with " + it.company_auto.confidence + " confidence; check it (optional).");
   return { blocks, warnings, duplicate_of: d.duplicate_of };
 }
 export function approve(st, itemId) {
@@ -234,7 +232,7 @@ export async function signEdition(st, signer, payload, items, t = now()) {
 export function itemView(st, it) {
   const rv = reviewOf(st, it);
   return { id: it.id, edition_date: it.edition_date, category: it.category, category_label: labelOf(it.category), text: it.text, imported_text: it.imported_text,
-    company: it.company, company_auto: it.company_auto, nse_symbol: it.nse_symbol, source_ref: it.source_ref, source_excerpt: it.source_excerpt, rights: it.rights,
+    company: it.company, nse_symbol: it.nse_symbol, source_ref: it.source_ref, source_excerpt: it.source_excerpt, rights: it.rights,
     licence_evidence: it.licence_evidence, status: it.status, notes: it.notes, source_kind: it.source.kind, batch_id: it.batch_id, signed_in: it.signed_in,
     blocks: rv.blocks, warnings: rv.warnings };
 }

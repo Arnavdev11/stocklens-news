@@ -238,8 +238,9 @@ test("rights gates through IPC: needs-check / not-cleared blocked; NSE symbol, c
   await call("vault:create", { password: PW, confirm: PW });
   const r = await call("import:paste", { category: "credit-ratings", edition_date: "2026-12-09", text: "no company here, just a rating update\nRated Co \u2013 Upgrade." });
   const [a, b] = r.items;
-  assert.equal(a.company, null);                                                                         // nothing invented
-  assert.equal(b.company, "Rated Co");
+  assert.equal(a.company, null);                                                                         // nothing extracted
+  assert.equal(b.company, null);
+  assert.equal(b.text, "Rated Co \u2013 Upgrade.");                                                     // headline kept exactly
   assert.match(await fail("item:approve", { id: a.id }), /needs-check/);
   await call("item:update", { id: a.id, fields: { rights: "not-cleared" } });
   assert.match(await fail("item:approve", { id: a.id }), /not-cleared/);
@@ -247,6 +248,9 @@ test("rights gates through IPC: needs-check / not-cleared blocked; NSE symbol, c
   const ok = await call("item:approve", { id: a.id });
   assert.equal(ok.status, "approved");
   assert.ok(ok.warnings.some((w) => /not permission to republish/.test(w)));
+  await call("item:update", { id: b.id, fields: { rights: "own-wording", nse_symbol: "not a real symbol $$", company: "typed by hand" } });
+  assert.equal((await call("item:approve", { id: b.id })).status, "approved");                          // optional fields never block
+  await call("item:unapprove", { id: b.id });
   await call("item:update", { id: b.id, fields: { rights: "licensed" } });
   assert.match(await fail("item:approve", { id: b.id }), /evidence/);
   assert.match(await fail("item:update", { id: a.id, fields: { text: "changed" } }), /Un-approve/);

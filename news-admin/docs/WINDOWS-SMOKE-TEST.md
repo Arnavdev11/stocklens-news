@@ -61,7 +61,7 @@ The build prints `BUILD CHECK: PASS`, the fuse list and the SHA-256. The `.exe` 
 | Set licensed without evidence → Approve | Refused ("record the licence or permission evidence"). |
 | Set public-filing, leave company / NSE symbol / source empty → Approve | Approved, with a warning that a public filing is not permission to republish. |
 | Paste the filing's own wording in "Source excerpt", where your text copies 8+ consecutive words → Approve | Refused. |
-| Company field | Pre-filled where found (e.g. "Coal India"), empty where not; never required. |
+| Company and NSE symbol fields | Empty after import (unless a spreadsheet has those columns); nothing is extracted from the headline. Type anything or leave empty: saving, approving and signing never depend on them. |
 | Same wording twice on one date | Both blocked until one is rejected. |
 
 ## 6. Sign

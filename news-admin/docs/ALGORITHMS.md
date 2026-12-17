@@ -31,8 +31,8 @@ Held-back items are never placed under one of the six categories, in any kind of
 
 - Header row = the first non-empty row. Columns are matched case-insensitively:
   - Headline (or News / Text / Summary / Announcement / Item): **required**.
-  - Company: optional.
-  - NSE Symbol (or Symbol / NSE / Ticker): optional.
+  - Company: optional, taken as written.
+  - NSE Symbol (or Symbol / NSE / Ticker): optional, taken as written.
   - Category: optional.
   - Source (or Source Reference / Reference / Link / URL): optional.
   - Date (or Edition Date): informational.
@@ -48,23 +48,11 @@ Held-back items are never placed under one of the six categories, in any kind of
 - A line that is just a category heading is skipped and noted. A held-back heading holds back the lines after it, up to the next heading.
 - A typed item is treated as pasted text containing exactly that item.
 
-## Company name
+## Company name and NSE symbol
 
-`extractCompany(headline)` (`app/core/company.mjs`) returns text **literally at the start of the headline**, never anything else:
+Nothing is extracted from headlines: the headline and news text are kept exactly as received (only surrounding spaces are trimmed). The Company and NSE Symbol fields are empty unless a spreadsheet has those columns or the owner types them.
 
-| Pattern | Confidence |
-|---|---|
-| `<name> – <rest>` (en dash or em dash) or `<name>: <rest>` | high |
-| `<name> \| <rest>` or `<name> - <rest>` | medium |
-
-The candidate is rejected (no company) if it:
-- has more than 8 words;
-- does not start with a capital letter, a non-Latin letter or a digit;
-- ends with a sentence full stop (except Ltd., Inc., etc.);
-- is a bare number or percentage;
-- is a generic word such as "Update" or "Order Win".
-
-If nothing qualifies, the company is empty. It stays editable and is **never required** for approval or signing.
+They are optional free text, with no format rules. They never block saving, approval or signing. Control characters are removed, and values longer than 300 / 60 characters are shortened, with a note on the item; neither is an error.
 
 ## Rights
 
@@ -85,7 +73,7 @@ Text is normalised to its words: Unicode NFKC, lower-case, with punctuation and 
 
 - **Exact duplicate, same edition date:** approval of **both** copies is blocked until one is rejected.
 - **Exact duplicate on another date** within 30 days: warning.
-- **Similar on the same date:** same company, same category, and Jaccard similarity of word sets of 0.6 or more: warning.
+- **Similar on the same date:** same company (only when a company has been entered for both items), same category, and Jaccard similarity of word sets of 0.6 or more: warning.
 
 ## document_sha256 (Phase 1 field, traceability)
 

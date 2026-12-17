@@ -12,6 +12,11 @@ function walk(d, out = []) { for (const n of fs.readdirSync(d)) { const p = path
 const appFiles = walk(path.join(NA, "app")).filter((f) => /\.(mjs|cjs|js)$/.test(f));
 const read = (f) => fs.readFileSync(f, "utf8");
 
+test("no company-name extraction anywhere in the app", () => {
+  assert.equal(fs.existsSync(path.join(NA, "app", "core", "company.mjs")), false);
+  for (const f of appFiles) assert.doesNotMatch(read(f), /extractCompany|company_auto/, path.relative(NA, f));
+});
+
 test("app code imports no networking, process or native-addon modules", () => {
   const banned = /from\s+["'](node:)?(net|http|https|http2|dgram|tls|dns|child_process|cluster|worker_threads|inspector|vm)["']|require\(["'](node:)?(net|http|https|http2|dgram|tls|dns|child_process)["']\)|\bnet\.request\b|from\s+["']electron["'].*\bnet\b|\.node["']/;
   for (const f of appFiles) assert.doesNotMatch(read(f), banned, path.relative(NA, f));

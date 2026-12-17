@@ -134,8 +134,7 @@
     const rights = el("select"); opt(rights, RIGHTS, it.rights); rights.disabled = locked; rights.className = "f-rights";
     const evid = el("input"); evid.value = it.licence_evidence || ""; evid.placeholder = "licence / permission evidence"; evid.disabled = locked;
     const date = el("input"); date.type = "date"; date.value = it.edition_date; date.disabled = locked;
-    const companyLabel = "Company" + (it.company_auto ? " (found: \"" + it.company_auto.company + "\", " + it.company_auto.confidence + ")" : " (none found)");
-    for (const [l, n] of [["Category", cat], [companyLabel, company], ["NSE symbol", sym], ["Source reference", src], ["Rights", rights], ["Licence evidence (for licensed)", evid], ["Edition date", date]]) grid.appendChild(field(l, n));
+    for (const [l, n] of [["Category", cat], ["Company (optional)", company], ["NSE symbol", sym], ["Source reference", src], ["Rights", rights], ["Licence evidence (for licensed)", evid], ["Edition date", date]]) grid.appendChild(field(l, n));
     card.appendChild(grid);
     const ex = el("details"); ex.appendChild(el("summary", "Source excerpt (optional: paste the filing's own wording to check that yours is independent)"));
     const exText = el("textarea"); exText.rows = 3; exText.value = it.source_excerpt || ""; exText.disabled = locked; ex.appendChild(exText); card.appendChild(ex);

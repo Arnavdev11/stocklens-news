@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+const fs_exists = (u) => existsSync(u);
 import { createHash } from "node:crypto";
 import zlib from "node:zlib";
 import * as P1 from "../../shared/edition.js";
@@ -9,7 +10,6 @@ import { readZip, writeZip, ZipError } from "../app/core/zip.mjs";
 import { importDocx, dateFromTitle } from "../app/core/docx.mjs";
 import { importSheet, parseCsv } from "../app/core/sheet.mjs";
 import { importPaste } from "../app/core/paste.mjs";
-import { extractCompany } from "../app/core/company.mjs";
 import { classifyHeading } from "../app/core/categories.mjs";
 import { rightsCheck, copiedRuns, RIGHTS } from "../app/core/rights.mjs";
 import { documentSha256, textSourceHash, sha256Hex } from "../app/core/sources.mjs";
@@ -99,17 +99,17 @@ test("paste: one item per line, markers removed with a note, headings skipped, h
   assert.ok(r.items.every((i) => i.category === "order-wins"));
 });
 
-test("company extraction: only literal text from the headline, never invented, optional", () => {
-  assert.deepEqual(extractCompany("Coal India \u2013 Wins 975 MW solar project."), { company: "Coal India", confidence: "high", method: "dash" });
-  assert.equal(extractCompany("HDFC Bank: Board approves bonus").company, "HDFC Bank");
-  assert.equal(extractCompany("Tata Motors - Launches EV").confidence, "medium");
-  assert.equal(extractCompany("wins a big order without a company").company, null);
-  assert.equal(extractCompany("Order Win \u2013 something").company, null);
-  assert.equal(extractCompany("12.5% \u2013 stake").company, null);
-  assert.equal(extractCompany("This is a very long sentence that is clearly not a company name \u2013 x").company, null);
-  for (const h of ["Coal India \u2013 x", "A B C Ltd: y", "\u0909\u0926\u093e\u0939\u0930\u0923 \u0932\u093f\u092e\u093f\u091f\u0947\u0921 \u2013 z"]) {
-    const c = extractCompany(h).company; assert.ok(c && h.startsWith(c), h);
-  }
+test("no company-name extraction: headlines are kept exactly as received, company stays empty unless entered", () => {
+  assert.equal(fs_exists(new URL("../app/core/company.mjs", import.meta.url)), false);
+  const st = S.emptyState(NOW);
+  const bytes = makeDocx(SAMPLE_BLOCKS);
+  const { added } = S.addBatch(st, { kind: "docx", name: "x.docx", sha256: sha256Hex(bytes), editionDate: "2026-12-09", category: null, result: importDocx(bytes) });
+  const items = added.map((i) => S.getItem(st, i));
+  assert.deepEqual(items.map((i) => i.text), SAMPLE_BLOCKS.filter(([k]) => k === "i").slice(0, 7).map(([, t]) => t));
+  assert.ok(items.every((i) => i.company === null && i.nse_symbol === null && !("company_auto" in i)));
+  const v = S.itemView(st, items[0]);
+  assert.ok(!("company_auto" in v));
+  assert.ok(!v.warnings.some((w) => /company/i.test(w)));            // no prompts or warnings about a missing company
 });
 
 test("headings: six categories, held back, unknown", () => {
@@ -260,7 +260,7 @@ test("flow: import -> review gates -> approve -> sign -> Phase 1 accepts the edi
   assert.equal(batch.counts.held_back, 2);
   const items = added.map((i) => S.getItem(st, i));
   assert.ok(items.every((i) => i.rights === "needs-check" && i.status === "draft"));
-  assert.equal(items[0].company, "Example Rail");
+  assert.equal(items[0].company, null);                                                   // never extracted
   assert.throws(() => S.approve(st, items[0].id), /needs-check/);                       // default rights block approval
   S.updateItem(st, items[0].id, { rights: "not-cleared" });
   assert.throws(() => S.approve(st, items[0].id), /not-cleared/);
@@ -312,7 +312,7 @@ test("flow: duplicates block approval on the same date; mixed sources use the li
   assert.equal(prep.document_sha256, documentSha256([{ kind: "docx", sha256: sha256Hex(makeDocx(SAMPLE_BLOCKS)) }, { kind: "text", sha256: textSourceHash(pasted) }]));
 });
 
-test("flow: approval re-checked at signing; text rules from Phase 1; NSE symbol validated but optional", async () => {
+test("flow: approval re-checked at signing; text rules from Phase 1; company and NSE symbol optional and never refused", async () => {
   const { st } = await vaultWithKey();
   const [id1] = importSample(st).added;
   S.updateItem(st, id1, { rights: "own-wording" });
@@ -321,9 +321,13 @@ test("flow: approval re-checked at signing; text rules from Phase 1; NSE symbol 
   assert.match(S.preparePublish(st, "2026-12-09", NOW).problems.join(" "), /needs-check/);
   assert.throws(() => S.updateItem(st, id1, { text: "x" }), /Un-approve/);
   S.unapprove(st, id1);
-  assert.throws(() => S.updateItem(st, id1, { nse_symbol: "not valid!" }), /NSE symbol/);
-  S.updateItem(st, id1, { nse_symbol: "exrail", text: "Example Rail \u2013 edited wording." });
-  assert.equal(S.getItem(st, id1).nse_symbol, "EXRAIL");
+  S.updateItem(st, id1, { nse_symbol: "anything goes!", company: "  Any Name, as typed  ", text: "Example Rail \u2013 edited wording." });   // never an error
+  assert.equal(S.getItem(st, id1).nse_symbol, "anything goes!");                         // kept as entered (trimmed only)
+  assert.equal(S.getItem(st, id1).company, "Any Name, as typed");
+  S.updateItem(st, id1, { nse_symbol: "x".repeat(100), company: "a\u0007b" });             // over-long / control chars: cleaned with a note, not refused
+  assert.equal(S.getItem(st, id1).nse_symbol.length, 60);
+  assert.equal(S.getItem(st, id1).company, "ab");
+  assert.match(S.getItem(st, id1).notes.join(" "), /shortened/);
   assert.throws(() => S.updateItem(st, id1, { text: "bad\u0007text" }), /control characters/);
 });
 

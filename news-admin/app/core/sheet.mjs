@@ -2,7 +2,7 @@
 //
 // Columns are found by their header (first non-empty row), case-insensitive:
 //   item text   Headline | News | Text | Summary | Announcement | Item        (required)
-//   company     Company | Company Name                                         (optional; extracted from the headline if absent)
+//   company     Company | Company Name                                         (optional; taken as written, never required)
 //   NSE symbol  NSE Symbol | Symbol | NSE | Ticker                             (optional; never required)
 //   category    Category                                                       (optional; see below)
 //   source      Source | Source Reference | Source Ref | Reference | Link | URL (optional)

@@ -14,7 +14,7 @@ const PW = S(256, 1);
 const CAT = E(CATEGORY_KEYS);
 
 const FIELDS = {
-  text: S(4000, 1), category: CAT, edition_date: DATE, company: N(S(200)), nse_symbol: N(S(40)), source_ref: N(S(600)),
+  text: S(4000, 1), category: CAT, edition_date: DATE, company: N(S(2000)), nse_symbol: N(S(2000)), source_ref: N(S(600)),
   source_excerpt: N(S(6000)), rights: E(RIGHTS), licence_evidence: N(S(1200)),
 };
 

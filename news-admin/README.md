@@ -18,9 +18,9 @@ The app has no network access of any kind, and Phase 1 is used unchanged.
 | document_sha256: single DOCX = file hash; mixed = canonical list | `app/core/sources.mjs`; exact algorithm and test vectors in docs/ALGORITHMS.md |
 | Five rights statuses; `needs-check` and `not-cleared` block approval and signing; public-filing ≠ permission; licensed needs evidence | `app/core/rights.mjs`; re-checked at signing |
 | Only the six Phase 1 categories; Expansion / Capex and Other news held back, never misclassified | `app/core/categories.mjs`, all importers |
-| Company extracted from the headline where possible, never invented, never required | `app/core/company.mjs` |
+| No company-name extraction: headlines and news text kept exactly as received | no extraction code exists (a static test checks this) |
 | The batch category overrides a spreadsheet's Category column, with a note when they differ | `app/core/sheet.mjs` |
-| NSE symbol and source reference optional; never block approval or signing | `app/core/store.mjs` |
+| Company name, NSE symbol and source reference optional; they never block saving, approval or signing | `app/core/store.mjs` (no format rules; kept as entered) |
 | Duplicate detection, encrypted vault, offline operation, Phase 1 compatibility | `dedupe.mjs`, `vault.mjs`, `main.mjs`, `scripts/test-phase1-compat.mjs` |
 | Nothing outside `news-admin/` changed | `git diff --stat feat/phase1-news-pipeline -- . ':!news-admin'` is empty |
 
@@ -41,7 +41,7 @@ news-admin/
   app/main.mjs            Electron main process: window, session hardening, IPC wiring, startup checks
   app/preload.cjs         sandboxed preload: exposes only newsAdmin.call()
   app/main/               IPC schemas (validate.mjs), handlers (handlers.mjs), file access (files.mjs), dev self-test
-  app/core/               pure logic: zip, docx, sheet, paste, categories, company, rights, dedupe, sources, vault, store, phase1 bridge
+  app/core/               pure logic: zip, docx, sheet, paste, categories, rights, dedupe, sources, vault, store, phase1 bridge
   app/ui/                 the page (index.html, app.js, style.css)
   test/                   Node tests (core, IPC handlers, static checks) + fixtures
   test-electron/          Playwright tests of the real app

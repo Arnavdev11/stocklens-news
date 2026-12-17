@@ -1,13 +1,14 @@
 # News Admin - test report
 
 - **Date:** 18 December 2026.
-- **Branch:** `feat/phase2-news-admin`, based on `feat/phase1-news-pipeline` at `08daaa6`.
+- **Branch:** `feat/phase2-news-admin` (two local commits), based on `feat/phase1-news-pipeline` at `08daaa6`.
+- **Revision:** company-name extraction removed (second commit); all suites re-run on the final code.
 - **Environment:** Linux x64; Node v22.23.5 / npm 10.9.9; Electron 45.8.1 (Chromium OS sandbox active, as an unprivileged user); xvfb.
 - **Command:** `news-admin/scripts/test-all.sh`. Every suite below ran in one pass and finished with `ALL NEWS ADMIN TESTS PASSED`.
 
 | # | Suite | Result |
 |---|---|---|
-| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **35 / 35 pass** |
+| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **36 / 36 pass** |
 | 2 | Electron UI tests: Playwright drives the real app (`scripts/test-electron.sh`) | **4 / 4 pass** |
 | 3 | OS-level network test: strace of all processes + empty network namespace (`scripts/test-network.py`) | **10 / 10 checks pass** |
 | 4 | Packaged-build test (`scripts/test-packaged.py`) | **10 / 10 checks pass** |
@@ -15,9 +16,9 @@
 | 6 | Frozen Phase 1 suite (`npm test`), with `news-admin/` present | **17 / 17 + Sender build check + 29 / 29 Worker tests pass** |
 | 7 | Windows build (`scripts/build-win.mjs`) | **BUILD CHECK: PASS** (fuses read back from the `.exe`; packaged file list clean) |
 
-**Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,485,444 bytes, SHA-256 `c65ecfc70b16f0e5ba4f071fc87df7b858b5049ad9f06abf9a17c9c638b9118f`. It is unsigned and was not run on Windows; see WINDOWS-SMOKE-TEST.md.
+**Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,482,843 bytes, SHA-256 `afbd46aeca94fb973e9f04f21d6c747b7a4e2eab5a3e28d1563308162979966e`. It is unsigned and was not run on Windows; see WINDOWS-SMOKE-TEST.md.
 
-## 1. Node tests (35)
+## 1. Node tests (36)
 
 **Input parsing:**
 - **DOCX (synthetic):** six categories, exact wording (₹, Hindi), held-back sections, title date, subtitle ignored.
@@ -34,11 +35,7 @@
   - a missing headline column is refused;
   - a held-back category cannot be a batch category.
 - **Paste:** list markers are removed and noted; headings are skipped; held-back sections are held.
-- **Company extraction:**
-  - only literal text from the headline;
-  - empty when unsure;
-  - generic words, numbers and long phrases rejected;
-  - Hindi company names extracted.
+- **No company extraction:** the extraction module does not exist (static test); imported headlines are kept exactly; company and NSE symbol start empty; no company warnings.
 - **Heading classification:** six categories, held back, unknown.
 
 **Rights:**
@@ -107,8 +104,8 @@
 - **Failed file write:** vault unchanged, no sequence consumed, still true after reopening.
 - **No key material:** no wrapped private key, password or plain text in any reply, error, log, export, backup or data-folder file.
 - **Rights gates through IPC:**
-  - no company invented;
-  - company, NSE symbol and source optional;
+  - nothing extracted from headlines; headlines kept exactly;
+  - company, NSE symbol and source optional; free-text values (e.g. "not a real symbol $$") never block saving or approval;
   - public-filing approval with its warning;
   - licensed without evidence refused.
 
