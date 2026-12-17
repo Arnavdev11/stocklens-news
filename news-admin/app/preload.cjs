@@ -4,7 +4,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 const CHANNELS = new Set([
-  "app:status", "vault:create", "vault:open", "vault:lock", "vault:change-password", "vault:backup", "vault:restore", "vault:migrate-web",
+  "app:status", "vault:create", "vault:open", "vault:lock", "vault:change-password", "vault:backup", "vault:restore", "vault:migrate-web", "vault:check", "vault:check-file",
   "key:create", "key:rotate", "key:export-trusted", "import:docx", "import:sheet", "import:paste", "item:add", "items:list", "item:update",
   "item:approve", "item:unapprove", "item:reject", "item:restore", "edition:preview", "edition:sign", "edition:withdraw", "editions:list",
   "edition:save-copy", "batches:list",

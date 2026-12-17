@@ -23,6 +23,18 @@ function dataPath(name) {
   return path.join(dataDir(), name);
 }
 
+/* READ-ONLY listing of the data folder's vault files (current, previous save, before-restore copies) */
+export function listVaultFiles() {
+  const out = [];
+  for (const name of fs.readdirSync(dataDir()).sort()) {
+    if (!(name === NAMES.VAULT || name === NAMES.PREV || /^news-admin\.vault\.before-restore-\d{8}-\d{6}$/.test(name))) continue;
+    const st = fs.statSync(dataPath(name));
+    if (!st.isFile()) continue;
+    out.push({ name, bytes: st.size, modified: st.mtime.toISOString(), read: () => (st.size > MAX_VAULT_BYTES ? null : fs.readFileSync(dataPath(name), "utf8")) });
+  }
+  return out;
+}
+
 export function vaultExists() { return fs.existsSync(dataPath(NAMES.VAULT)); }
 export function readVault() {
   const p = dataPath(NAMES.VAULT), st = fs.statSync(p);

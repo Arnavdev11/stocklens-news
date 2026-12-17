@@ -33,6 +33,7 @@
     $("vault-none").classList.toggle("hidden", status.vault_exists);
     $("vault-locked").classList.toggle("hidden", !status.vault_exists || open);
     $("vault-open").classList.toggle("hidden", !open);
+    $("vault-check").classList.toggle("hidden", false);
     for (const b of document.querySelectorAll("#tabs button")) b.disabled = b.dataset.tab !== "vault" && !open;
     if (!open) { showTab("vault"); return; }
     $("data-dir").textContent = status.data_dir;
@@ -72,6 +73,29 @@
     $("rotate-confirm").value = ""; if (s) refreshStatus(s);
   });
   $("pw-btn").addEventListener("click", async () => { const s = await call("vault:change-password", { current: pw("pw-cur"), next: pw("pw-new"), confirm: pw("pw-new2") }, "Password changed."); if (s) refreshStatus(s); });
+
+  // read-only vault diagnostics
+  function checkRows(rows) {
+    const t = el("table"), hr = el("tr");
+    for (const c of ["File", "Last saved (inside the file)", "Password-lock ID", "Size", "Status"]) hr.appendChild(el("th", c));
+    t.appendChild(hr);
+    for (const r of rows) {
+      const tr = el("tr");
+      for (const c of [r.name || r.file, r.last_saved || "-", r.lock_id || "-", r.bytes !== undefined ? r.bytes + " bytes" : "-", r.ok ? r.format + " v" + r.version + ", " + r.kdf : "NOT readable: " + r.problem]) tr.appendChild(el("td", c));
+      t.appendChild(tr);
+    }
+    return t;
+  }
+  $("check-btn").addEventListener("click", async () => {
+    const r = await call("vault:check"); if (!r) return;
+    const out = $("check-out"); out.textContent = "";
+    out.appendChild(el("p", "Data folder: " + r.data_dir, "small"));
+    out.appendChild(r.files.length ? checkRows(r.files) : el("p", "No vault files in the data folder."));
+  });
+  $("check-file-btn").addEventListener("click", async () => {
+    const r = await call("vault:check-file"); if (!r || !r.checked) return;
+    $("check-out").appendChild(checkRows([r]));
+  });
 
   // ------------------------------------------------------------------------------------------------ import
   opt($("imp-cat"), CATS, "order-wins");

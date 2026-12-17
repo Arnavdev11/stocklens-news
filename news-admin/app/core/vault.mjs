@@ -79,6 +79,20 @@ export function parseDoc(text, format = V.FORMAT) {
   return doc;
 }
 
+/* READ-ONLY, no password: what a vault file says about itself. `lock_id` fingerprints the password-wrapping data (salt, iv and
+   wrapped data key), which is stored unencrypted in every vault file; it reveals nothing about the password or the keys. Files
+   with the same lock_id open with the same password; it changes whenever the password is changed or a backup is restored. */
+export async function describeDoc(text) {
+  let doc;
+  try { doc = parseDoc(text, (() => { try { return JSON.parse(text).format === V.WEB_FORMAT ? V.WEB_FORMAT : V.FORMAT; } catch (e) { return V.FORMAT; } })()); }
+  catch (e) { return { ok: false, problem: e instanceof VaultError ? e.message : "not a vault file" }; }
+  const b = doc._bytes, all = new Uint8Array(b.salt.length + b.keyIv.length + b.wrapped.length);
+  all.set(b.salt, 0); all.set(b.keyIv, b.salt.length); all.set(b.wrapped, b.salt.length + b.keyIv.length);
+  const h = Buffer.from(await subtle.digest("SHA-256", all)).toString("hex");
+  return { ok: true, format: doc.format, version: doc.version, last_saved: doc.created_at, kdf: doc.kdf.name + "-" + doc.kdf.hash + ", " + doc.kdf.iterations + " rounds",
+    lock_id: h.slice(0, 4) + "-" + h.slice(4, 8) + "-" + h.slice(8, 12) };
+}
+
 async function unwrapRaw(doc, password) {
   let raw;
   try { raw = new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: doc._bytes.keyIv, additionalData: KEY_AAD }, await kek(password, doc._bytes.salt, doc.kdf.iterations), doc._bytes.wrapped)); }

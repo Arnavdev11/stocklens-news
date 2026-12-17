@@ -2,23 +2,30 @@
 
 - **Date:** 18 December 2026.
 - **Branch:** `feat/phase2-news-admin` (local commits only), based on `feat/phase1-news-pipeline` at `08daaa6`.
-- **Revisions:** company-name extraction removed; **DOCX list detection fixed** (numbering inherited from paragraph styles such as Word's "List Number"); all suites re-run on the final code.
+- **Revisions:** company-name extraction removed; **DOCX list detection fixed** (numbering inherited from paragraph styles such as Word's "List Number"); **vault backward compatibility verified** against a vault created by the previous build, plus a read-only vault check; all suites re-run on the final code.
 - **Environment:** Linux x64; Node v22.23.5 / npm 10.9.9; Electron 45.8.1 (Chromium OS sandbox active, as an unprivileged user); xvfb.
 - **Command:** `news-admin/scripts/test-all.sh`. Every suite below ran in one pass and finished with `ALL NEWS ADMIN TESTS PASSED`.
 
 | # | Suite | Result |
 |---|---|---|
-| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **41 / 41 pass** |
-| 2 | Electron UI tests: Playwright drives the real app (`scripts/test-electron.sh`) | **5 / 5 pass** |
+| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **45 / 45 pass** |
+| 2 | Electron UI tests: Playwright drives the real app (`scripts/test-electron.sh`) | **6 / 6 pass** |
 | 3 | OS-level network test: strace of all processes + empty network namespace (`scripts/test-network.py`) | **10 / 10 checks pass** |
 | 4 | Packaged-build test (`scripts/test-packaged.py`) | **10 / 10 checks pass** |
 | 5 | Phase 1 compatibility through the real, unchanged Phase 1 Worker (`scripts/test-phase1-compat.mjs`) | **10 / 10 checks pass** |
 | 6 | Frozen Phase 1 suite (`npm test`), with `news-admin/` present | **17 / 17 + Sender build check + 29 / 29 Worker tests pass** |
 | 7 | Windows build (`scripts/build-win.mjs`) | **BUILD CHECK: PASS** (fuses read back from the `.exe`; packaged file list clean) |
 
-**Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,483,641 bytes, SHA-256 `9a6ed2872d1300a86fc448f8adf02058087a43c17cea64f524f32cfe839edaae`. It is unsigned and was not run on Windows; see WINDOWS-SMOKE-TEST.md.
+**Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,484,073 bytes, SHA-256 `62cc48f4d107f244a2327aa72822b7ac8a05947c66573dc52d730e7952e6cf48`. It is unsigned and was not run on Windows; see WINDOWS-SMOKE-TEST.md.
 
-## 1. Node tests (41)
+## 1. Node tests (45)
+
+**Backward compatibility** (`compat.test.mjs`, 4 tests). The fixture `prev-build-0.2.0-vault.txt` was created by the **previous build** (commit `821449d`, the code of the earlier `.exe`), driven through its real Electron UI. It contains a signed edition.
+- The current build opens the fixture with its password: signing key `k_b4d2335616e22447` and last sequence `1797540605177` are unchanged; items and the signed edition are intact. The previous build's signed edition verifies with Phase 1.
+- Through the app's IPC: opening and locking write nothing to the vault file. A new edition is signed with the **same** key and a **higher** sequence.
+- The read-only vault check works with the vault locked and writes nothing. It shows the same password-lock ID for ordinary saves, and a different one after a password change. A backup made before the change keeps the old ID and opens with the old password. No password or key material appears in its output.
+- The check also describes the previous build's vault, a web vault, and damaged files, without opening them.
+
 
 **Input parsing:**
 - **DOCX (synthetic):** six categories, exact wording (₹, Hindi), held-back sections, title date, subtitle ignored.
@@ -122,7 +129,7 @@
 - the hardened window, session and switch settings are present;
 - no key material in any `news-admin` file.
 
-## 2. Electron UI tests (5), OS sandbox active
+## 2. Electron UI tests (6), OS sandbox active
 
 1. **Window security:**
    - the window preferences read back from the running app: sandbox, contextIsolation, no nodeIntegration, no webview, `app://ui/index.html`;
@@ -143,6 +150,7 @@
 3. **UI import of a real Word file in the "List Number" style:** 8 items, 2 held back, explanatory text noted, no "not a numbered list item".
 4. **Backup from the UI:** an encrypted file only, with no news text and no wrapped key.
 5. **Navigation:** navigating away (from the page or from main) is refused, and the URL stays `app://ui/index.html`.
+6. **Previous build's vault in the current app** (`compat.test.mjs`): the fixture is placed in the data folder. "Check vault files" works while locked and changes nothing. The vault opens through the UI with the same key, 2 items, 1 signed edition and the same sequence. Opening and locking leave the file byte-identical.
 
 ## 3. OS-level network test
 

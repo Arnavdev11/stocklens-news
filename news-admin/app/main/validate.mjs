@@ -23,6 +23,8 @@ export const CHANNELS = Object.freeze({
   "vault:create": { password: PW, confirm: PW },
   "vault:open": { password: PW },
   "vault:lock": {},
+  "vault:check": {},
+  "vault:check-file": {},
   "vault:change-password": { current: PW, next: PW, confirm: PW },
   "vault:backup": {},
   "vault:restore": { password: PW },

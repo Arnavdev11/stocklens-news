@@ -50,6 +50,12 @@
         <button id="restore-btn-1">Choose backup file...</button>
         <p class="small">The current vault is kept as a "before-restore" copy in the data folder.</p></details>
     </div>
+    <div id="vault-check" class="card hidden">
+      <h2>Check vault files <span class="small">(read-only, no password needed)</span></h2>
+      <p class="small">Lists the vault files in the data folder without opening or changing them. Files with the same <b>password-lock ID</b> open with the same password. The ID changes whenever the password is changed or a backup is restored, so a backup saved before a password change opens with the earlier password.</p>
+      <div class="row"><button id="check-btn">Check vault files</button><button id="check-file-btn">Check a backup file...</button></div>
+      <div id="check-out"></div>
+    </div>
     <div id="vault-open" class="hidden">
       <div class="card">
         <h2>Vault <button id="lock-btn" class="right">Lock</button></h2>

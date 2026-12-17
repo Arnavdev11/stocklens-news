@@ -78,6 +78,21 @@ export function createHandlers(deps) {
       return status();
     },
     "vault:lock": async () => { lock(); return status(); },
+    /* READ-ONLY diagnostics (no password, vault may be locked): never writes, never decrypts */
+    "vault:check": async () => {
+      const files = [];
+      for (const f of F.listVaultFiles()) {
+        const text = f.read();
+        files.push({ name: f.name, bytes: f.bytes, modified: f.modified, ...(text === null ? { ok: false, problem: "too large" } : await V.describeDoc(text)) });
+      }
+      return { data_dir: F.dataDir(), files };
+    },
+    "vault:check-file": async () => {
+      const p = await pickOpen("Choose a vault or backup file to check (read-only)", [{ name: "Vault or backup", extensions: ["vault", "prev", "txt", "json"] }, { name: "All files", extensions: ["*"] }]);
+      if (!p) return { checked: false };
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(F.readPicked(p, F.MAX_VAULT_BYTES));
+      return { checked: true, file: F.baseName(p), ...(await V.describeDoc(text)) };
+    },
     "vault:change-password": async ({ current, next, confirm }) => {
       need();
       const nk = await V.changePassword(F.readVault(), current, next, confirm);

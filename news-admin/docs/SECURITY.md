@@ -7,7 +7,7 @@ The app is an **offline** Windows desktop program (Electron, portable `.exe`, no
 | Boundary | How | Tested by |
 |---|---|---|
 | Renderer has no Node.js | `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false` (also in workers and sub-frames), `app.enableSandbox()` for every process, `webviewTag: false` | UI test (window preferences read back; `require`/`process` undefined); static test |
-| Renderer can reach only one function | preload exposes a frozen `newsAdmin.call(channel, payload)` for a fixed list of 27 channels; no `ipcRenderer`, no events | UI test; static test (preload list equals validator list) |
+| Renderer can reach only one function | preload exposes a frozen `newsAdmin.call(channel, payload)` for a fixed list of 29 channels (two of them, `vault:check` and `vault:check-file`, are read-only and need no password); no `ipcRenderer`, no events | UI test; static test (preload list equals validator list) |
 | Every IPC request validated | per-channel schema: exact keys, types, lengths, formats, enums; plain objects only; 400 KB cap; nothing carries a file path | `handlers.test.mjs` (validation + 600-request fuzz) |
 | Only the app's own window may call | main checks the sender is the app window's main frame at `app://ui/` | UI test: a second window with the real preload is refused |
 | No navigation, pop-ups, webviews, downloads, permissions | `will-navigate`, `will-frame-navigate`, `will-redirect` prevented; `setWindowOpenHandler` deny; `will-attach-webview` prevented; `will-download` prevented; permission request/check/device/display-media handlers deny all | UI test (navigation and `window.open` refused) |

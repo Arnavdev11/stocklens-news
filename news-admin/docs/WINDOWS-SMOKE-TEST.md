@@ -32,6 +32,26 @@ The build prints `BUILD CHECK: PASS`, the fuse list and the SHA-256. The `.exe` 
 
 **Optional stronger check:** add a Windows Defender Firewall **outbound block** rule for the `.exe`, or simply disconnect Wi-Fi/Ethernet. Everything below must still work.
 
+## If "cannot open: wrong password or damaged file" appears for a vault that opened before
+
+Investigated with the previous build (commit `821449d`) and the new build:
+- both read the same file, `%APPDATA%\StockLens News Admin\vault\news-admin.vault`;
+- the vault code and format are identical;
+- a vault created by the previous build opens in the new build with the same password, signing key and sequence (automated regression test).
+
+The message appears when the password typed is not the vault's **current** password. That is the case after **Change password** (step 3 below asks you to try it) or after **Restore a backup**, which gives the vault the backup's password.
+
+Safe procedure (nothing is reset, overwritten, migrated or deleted):
+1. Close News Admin. In File Explorer open `%APPDATA%\StockLens News Admin\vault` and **copy the whole folder** somewhere safe (for example to `Documents\NewsAdmin-vault-copy`). Work only with the original; the copy is your untouched safety net.
+2. Start the new `.exe`. On the "Open the vault" screen click **Check vault files** (no password needed; read-only).
+   - `news-admin.vault` should show `Status: stocklens-news-admin-desktop v1`. If it says NOT readable, stop and send me the message shown (it contains no secrets).
+   - Compare the **password-lock IDs**. If `news-admin.vault.prev` (or a `before-restore` copy) shows a *different* ID from `news-admin.vault`, the password was changed (or a backup restored) at that save.
+   - **Check a backup file…** shows the ID of any backup you saved. A backup with a different ID from the vault opens with the password that was in use when that backup was made.
+3. Try the password you set with **Change password**, if you used it. Type it, don't paste it: pasted text can carry a hidden trailing space or line break.
+4. If none works, do nothing else; send me the Check vault files table. It shows only file names, save times, sizes and lock IDs: no password, no key, no news text.
+
+Your signing key and sequence are inside the encrypted vault. They are preserved whichever password opens it; nothing above changes them.
+
 ## 3. Vault
 
 | Step | Expected |

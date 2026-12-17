@@ -29,6 +29,7 @@
 - **Supply chain.** The pinned lock file protects reproducibility, not the honesty of the pinned releases. Building runs npm packages with the user's rights.
 - **Portable format.** The `.exe` self-extracts to a temporary folder on each start, which the same user can modify while it runs.
 - **PBKDF2.** 600,000 rounds of PBKDF2-SHA-256 match the existing vault format, so migration works. A memory-hard KDF (scrypt/Argon2) would resist GPU guessing better. A weak password is the main risk to a stolen vault or backup file.
+- **The fixture `test/fixtures/prev-build-0.2.0-vault.txt`** (and its signed edition) was made by the previous build with a throwaway key and a published test password. Like the web-vault fixture below, never trust its public key.
 - **The fixture `test/fixtures/web-vault-v1.txt`** is an encrypted vault with a throwaway test key and a published test password (in the tests). It is not trusted anywhere; never put its public key in `NEWS_TRUSTED_KEYS`.
 - **Linux development-only tests** use a self-test mode that is excluded from packaged builds. If someone ran an *unpackaged* development copy with `NEWS_ADMIN_SELFTEST=1`, it would create a test vault in that copy's data folder.
 
