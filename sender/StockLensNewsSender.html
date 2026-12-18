@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8HnOoeCmK6X5Lr6AvmfXaOOaAhHYqFJTEIw6ONhaZdk='; style-src 'sha256-8s9UTDqxB0JZoTxW93nC98K4ZvKN6tpXWxQMVaW940M='; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ksORQEdOh3b3m+WclU14ia60hipC9lwhaKh24aN9YB4='; style-src 'sha256-5BVs90ua3cpNoW5VOzoqWnSFJUxuZeE5rpI/4sWVD6I='; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StockLens News Sender</title>
@@ -413,7 +413,7 @@ function categoryLabel(key) { const c = CATEGORIES.find((x) => x.key === key); r
 
 return Object.freeze({ FORMAT, FEED_FORMAT, VERSION, AUDIENCE, MAX_ENVELOPE_BYTES, MAX_FEED_BYTES, MAX_ITEMS, MAX_TEXT_CHARS, WINDOW_DAYS, MAX_SIGNED_AGE_HOURS, MAX_FUTURE_MINUTES, MAX_EDITION_DAYS_AHEAD, CATEGORIES, CATEGORY_KEYS, ACTIONS, KEY_ID_RE, SHA_RE, DATE_RE, STAMP_RE, canonical, utf8, b64encode, b64decode, sha256Hex, keyIdOf, validYmd, istDate, istStamp, stampMs, dateDays, windowStart, textProblems, structureProblems, parseEnvelopeText, importTrustedKeys, signatureProblems, timeProblems, checkEditionText, signEdition, EDITION_DIR, FEED_PATH, editionPath, buildFeed, feedContentId, checkFeedIndexText, checkFeedEditionText, checkFeed, categoryLabel });
 })();
-const CONFIG = Object.freeze({"submit_url":null,"trusted_keys":[],"build":"1d811db0ed22"});
+const CONFIG = Object.freeze({"submit_url":null,"trusted_keys":[],"build":"a0ff334b5972"});
 // Sender logic. `E` (shared/edition.js) and `CONFIG` are inlined above this code by sender/build.js.
 // Everything shown on the page is set with textContent - never innerHTML - so news text can never become markup or script.
 "use strict";
