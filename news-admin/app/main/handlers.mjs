@@ -94,10 +94,15 @@ export function createHandlers(deps) {
       return { checked: true, file: F.baseName(p), ...(await V.describeDoc(text)) };
     },
     "vault:change-password": async ({ current, next, confirm }) => {
-      need();
-      const nk = await V.changePassword(F.readVault(), current, next, confirm);
-      const old = sess.key; sess.key = nk;
-      try { await persist(); } catch (e) { sess.key = old; throw e; }
+      const st = need();
+      // re-key: new data key, contents re-encrypted, signing key re-wrapped; the result is verified before it is written
+      const r = await V.changePassword(F.readVault(), current, next, confirm, clock());
+      S.checkState(r.state);
+      const kid = (s) => (s.signing.current ? s.signing.current.key_id : null);
+      if (kid(r.state) !== kid(st) || r.state.last_sequence !== st.last_sequence || r.state.items.length !== st.items.length || r.state.editions.length !== st.editions.length)
+        throw new S.UserError("The vault file on disk does not match the open vault; nothing was changed. Lock and open the vault again.");
+      F.writeVault(r.text);                                            // the open session is switched only after a successful write
+      sess.key = r.key; sess.state = r.state; sess.signer = r.signer;
       return status();
     },
     "vault:backup": async () => {

@@ -8,6 +8,9 @@ import path from "node:path";
 export const NAMES = Object.freeze({ VAULT: "news-admin.vault", PREV: "news-admin.vault.prev", TMP: "news-admin.vault.tmp" });
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 export const MAX_VAULT_BYTES = 50 * 1024 * 1024;
+/* before-restore copies: news-admin.vault.before-restore-YYYYMMDD-HHMMSS, then -2 ... -999 when that name is already taken */
+export const BEFORE_RESTORE_RE = /^news-admin\.vault\.before-restore-\d{8}-\d{6}(?:-(?:[2-9]|[1-9]\d{1,2}))?$/;
+export const MAX_SAME_STAMP = 999;
 
 export class FileError extends Error {}
 
@@ -19,7 +22,7 @@ export function setDataDir(userData) {
 }
 export function dataDir() { if (!DATA_DIR) throw new FileError("internal: data folder not set"); return DATA_DIR; }
 function dataPath(name) {
-  if (!Object.values(NAMES).includes(name) && !/^news-admin\.vault\.before-restore-\d{8}-\d{6}$/.test(name)) throw new FileError("internal: not an allowed data file");
+  if (!Object.values(NAMES).includes(name) && !BEFORE_RESTORE_RE.test(name)) throw new FileError("internal: not an allowed data file");
   return path.join(dataDir(), name);
 }
 
@@ -27,7 +30,7 @@ function dataPath(name) {
 export function listVaultFiles() {
   const out = [];
   for (const name of fs.readdirSync(dataDir()).sort()) {
-    if (!(name === NAMES.VAULT || name === NAMES.PREV || /^news-admin\.vault\.before-restore-\d{8}-\d{6}$/.test(name))) continue;
+    if (!(name === NAMES.VAULT || name === NAMES.PREV || BEFORE_RESTORE_RE.test(name))) continue;
     const st = fs.statSync(dataPath(name));
     if (!st.isFile()) continue;
     out.push({ name, bytes: st.size, modified: st.mtime.toISOString(), read: () => (st.size > MAX_VAULT_BYTES ? null : fs.readFileSync(dataPath(name), "utf8")) });
@@ -49,12 +52,24 @@ export function writeVault(text) {
   if (fs.existsSync(cur)) fs.copyFileSync(cur, prev);
   fs.renameSync(tmp, cur);
 }
+/* Copy the current vault to a NEW before-restore file. Never overwrites: each attempt uses exclusive creation (COPYFILE_EXCL),
+   so the operating system refuses to replace any existing file, even one created a moment earlier. A taken name gets the next
+   suffix (-2, -3, ... -999). A failed copy removes only the partial file it created itself. -> the name used */
 export function keepBeforeRestore(stamp) {
+  if (typeof stamp !== "string" || !/^\d{8}-\d{6}$/.test(stamp)) throw new FileError("internal: bad before-restore stamp");
   const cur = dataPath(NAMES.VAULT);
   if (!fs.existsSync(cur)) return null;
-  const name = "news-admin.vault.before-restore-" + stamp;
-  fs.copyFileSync(cur, dataPath(name));
-  return name;
+  for (let n = 1; n <= MAX_SAME_STAMP; n++) {
+    const name = "news-admin.vault.before-restore-" + stamp + (n === 1 ? "" : "-" + n), dest = dataPath(name);
+    if (fs.existsSync(dest)) continue;                              // taken: never touched (guard 1)
+    try { fs.copyFileSync(cur, dest, fs.constants.COPYFILE_EXCL); return name; }   // guard 2: the OS refuses to replace a file
+    catch (e) {
+      if (e && e.code === "EEXIST") continue;                       // appeared in between: left untouched
+      try { fs.unlinkSync(dest); } catch (e2) { /* nothing was created */ }   // did not exist before this attempt: our own partial file
+      throw e;
+    }
+  }
+  throw new FileError("too many before-restore copies for this second; nothing was changed");
 }
 
 /* a file the owner just picked in an Open dialog */

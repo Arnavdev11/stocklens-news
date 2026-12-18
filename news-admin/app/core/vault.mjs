@@ -130,12 +130,38 @@ export async function seal(key, state, nowMs = Date.now()) {
   return JSON.stringify({ ...h, data: { iv: b64(iv), ciphertext: b64(ct) } });
 }
 
-/* password change: same data key, re-wrapped under the new password. `currentText` proves the current password. */
-export async function changePassword(currentText, currentPassword, newPassword, confirm) {
+/* Password change = RE-KEY (fix for "old password + old copy still decrypts newer files").
+   1. `currentText` (the vault file on disk) must open with the current password.
+   2. A brand-new random data key is created and wrapped under the new password (new salt, new IV).
+   3. The signing private key is re-wrapped with the new data key inside WebCrypto: it is unwrapped from the old data key as a
+      short-lived extractable CryptoKey that is passed only to wrapKey and then dropped; its bytes are never exported to JS.
+      key_id, public_key, created_at and last_sequence are unchanged; only wrapped_private and iv change.
+   4. The vault contents are re-encrypted with the new data key.
+   5. The new file text is opened again with the new password and the signing key is unlocked and self-tested before returning.
+   Nothing is written here. An old password + any older copy (backup, .prev, before-restore) yields only the OLD data key, which
+   cannot decrypt the new file nor unwrap the re-wrapped signing key.
+   -> { key, state, signer, text } (text = the verified new vault file) */
+export async function changePassword(currentText, currentPassword, newPassword, confirm, nowMs = Date.now()) {
   const bad = passwordProblems(newPassword, confirm);
   if (bad.length) throw new VaultError(bad[0]);
-  const raw = await unwrapRaw(parseDoc(currentText), currentPassword);
-  return wrapNew(newPassword, raw);
+  const cur = await openDoc(currentText, currentPassword);
+  const state = structuredClone(cur.state);
+  const fresh = await wrapNew(newPassword, rand(V.RAW_KEY_BYTES));
+  const rec = state && state.signing && state.signing.current ? state.signing.current : null;
+  if (rec) state.signing.current = await rewrapSigningKey(cur.key, fresh, rec);
+  const text = await seal(fresh, state, nowMs);
+  // verify the new file before anyone writes it
+  const chk = await openDoc(text, newPassword);
+  if (chk.key.key.wrapped === cur.key.key.wrapped || chk.key.kdf.salt === cur.key.kdf.salt) throw new VaultError("internal: the data key was not replaced; nothing was changed");
+  let signer = null;
+  if (rec) {
+    const nr = chk.state.signing.current;
+    signer = await unlockSigningKey(chk.key, nr);
+    if (signer.keyId !== rec.key_id || nr.public_key !== rec.public_key || nr.last_sequence !== rec.last_sequence || nr.wrapped_private === rec.wrapped_private)
+      throw new VaultError("internal: the signing key did not survive the password change; nothing was changed");
+  }
+  if (chk.state.last_sequence !== cur.state.last_sequence) throw new VaultError("internal: sequence changed; nothing was changed");
+  return { key: chk.key, state: chk.state, signer, text };
 }
 
 // ------------------------------------------------------------------------------------------------ signing keys
@@ -181,6 +207,20 @@ export async function unlockSigningKey(vaultKey, record) {
   await selfTest(priv, record.public_key);
   if (await keyIdOf(unb64(record.public_key)) !== record.key_id) throw new VaultError("the signing key record is damaged (key id)");
   return Object.freeze({ privateKey: priv, keyId: record.key_id, publicKey: record.public_key });
+}
+/* signing key record wrapped with oldKey -> the same key re-wrapped with newKey (used only by changePassword). The private key
+   exists only as a CryptoKey handed to wrapKey; it is never exported, returned or logged. */
+async function rewrapSigningKey(oldKey, newKey, record) {
+  checkRecord(record);
+  const ad = wrapAad(record.key_id, record.public_key);
+  let priv;
+  try {
+    priv = await subtle.unwrapKey("pkcs8", unb64(record.wrapped_private), oldKey.dataKey, { name: "AES-GCM", iv: unb64(record.iv), additionalData: ad }, EC, true, ["sign"]);
+  } catch (e) { throw new VaultError("the signing key could not be unlocked (damaged record)"); }
+  const iv = rand(V.IV_BYTES);
+  const wrapped = new Uint8Array(await subtle.wrapKey("pkcs8", priv, newKey.dataKey, { name: "AES-GCM", iv, additionalData: ad }));
+  priv = null;
+  return { ...record, wrapped_private: b64(wrapped), iv: b64(iv) };
 }
 /* the public half only, in the Phase 1 TRUSTED_KEYS / trusted-keys.json shape */
 export function publicEntry(record) { return { key_id: record.key_id, public_key: record.public_key }; }

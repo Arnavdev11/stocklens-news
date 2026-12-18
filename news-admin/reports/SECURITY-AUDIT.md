@@ -13,7 +13,7 @@ This is the developer's own review against the owner's mandatory requirements, w
 | Network blocked at the Electron session **and tested at OS level** (not CSP alone) | Met | session `onBeforeRequest` cancel-all, DNS mapped to NOTFOUND, background networking off; probes below the CSP are cancelled; strace shows no IPv4/IPv6 connect/bind/listen/send by any app process, with a negative control; the app works in an empty network namespace |
 | No local server or network listener | Met | strace: the only listener is the single-instance Unix-domain socket; packaged build refuses `--remote-debugging-*` / `--inspect` |
 | Private keys never in plaintext | Met | wrapped at creation; non-extractable while open; export attempts fail (tests); rotation drops the old wrapped key |
-| Vault encryption, backup, restoration and key rotation tested | Met | `core.test.mjs`, `handlers.test.mjs`, UI test 3 |
+| Vault encryption, backup, restoration, password change (re-key) and key rotation tested | Met | `core.test.mjs`, `handlers.test.mjs`, UI test 3 |
 | No key material in logs, IPC, exports or errors | Met | `handlers.test.mjs` scans every reply, error, log line, the export, the backup and every data-folder file; errors are allow-listed; logs carry the channel and error class only, in development builds only |
 | Electron supply-chain and update risks documented | Met | docs/SECURITY.md "Electron supply-chain and update risks" |
 | No claim of complete security | Met | docs/SECURITY.md "What is NOT claimed"; this section |
@@ -26,6 +26,13 @@ This is the developer's own review against the owner's mandatory requirements, w
 3. **Idle lock depended on a request.** The idle lock only happened on the next request, so keys stayed in memory while the app sat idle. A main-process timer now drops them after 15 idle minutes (tested).
 4. **Weak spoofed-sender test.** The test window had no bridge at all, so it failed trivially. It now uses the real preload, so the main process's sender check is what refuses it.
 5. **Sequence rollback.** A sign whose file write fails could have consumed a sequence number in memory. State changes now roll back on any error (tested, including after reopening).
+6. **Password change did not re-key (HIGH-1, found in the final release audit).** A password change re-wrapped the *same* data key, so the old password plus any older copy (backup, `.prev`, `before-restore`) recovered the data key. That key decrypted every later save and unwrapped the signing key stored in it. SECURITY.md wrongly said "the old password stops working". **Fixed:**
+   - a password change now creates a new random data key, re-encrypts the vault and re-wraps the signing key inside WebCrypto;
+   - key id and sequence are kept, and the result is verified before it is written;
+   - `test/password-rekey.test.mjs` (8 tests) uses an attacker implemented independently of the app, with positive controls. The tests fail against the old code and pass with the fix.
+   - Older copies still open with their old password and hold the same signing key. This is documented, and the remedy for a suspected leak is a key rotation.
+7. **Before-restore copies could overwrite each other** (found while reviewing HIGH-1). Two restores within the same clock second produced the same `before-restore` name, so the second copy replaced the first. **Fixed:** each copy is now created with exclusive creation (`COPYFILE_EXCL`), so the operating system never replaces an existing file. A taken name gets the next suffix (`-2` … `-999`), and a failed copy removes only its own partial file. `test/before-restore.test.mjs` (5 tests) covers this; the tests fail against the old code.
+8. **SECURITY.md overstated the password-change failure path.** It said "nothing is written". A write that fails after its first step can leave `news-admin.vault.tmp` (encrypted under the new password; the next save removes it). It now says that the vault file is not changed, and mentions the `.tmp` file.
 
 ## Residual risks (accepted or for the owner to decide)
 

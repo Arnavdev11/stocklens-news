@@ -36,7 +36,7 @@ The build prints `BUILD CHECK: PASS`, the fuse list and the SHA-256. The `.exe` 
 
 Investigated with the previous build (commit `821449d`) and the new build:
 - both read the same file, `%APPDATA%\StockLens News Admin\vault\news-admin.vault`;
-- the vault code and format are identical;
+- the vault code and format were identical at that point (a later fix, "password change = re-key", changes how a password change works, but not the file format);
 - a vault created by the previous build opens in the new build with the same password, signing key and sequence (automated regression test).
 
 The message appears when the password typed is not the vault's **current** password. That is the case after **Change password** (step 3 below asks you to try it) or after **Restore a backup**, which gives the vault the backup's password.
@@ -61,7 +61,9 @@ Your signing key and sequence are inside the encrypted vault. They are preserved
 | Open with the right password | Opens. |
 | **Or, to keep your existing signing key:** on first start choose "Migrate from the web News Admin" and pick your web vault file | The same key id as your web News Admin; the trusted public key is unchanged. |
 | Save encrypted backup… | A `.vault` file. Open it in Notepad: only base64 ciphertext; no news text, no key. |
-| Change password, lock, open with the new one | Works; the old password is refused. |
+| Change password, lock, open with the new one | Works, and the old password is refused on the vault. The key id and Trusted keys list are **unchanged**. |
+| After the change, click **Check vault files** | `news-admin.vault` shows a **new** password-lock ID; `news-admin.vault.prev` still shows the old one (the save before the change). |
+| Note on old copies | Backups, `.prev` and `before-restore` copies made **before** the change still open with the **old** password and contain the same signing key. They cannot open anything saved **after** the change. If you think an old password leaked: change the password, then Rotate the signing key and update the trusted key. |
 | Data folder | `%APPDATA%\StockLens News Admin\vault\` contains `news-admin.vault` (and `.prev` after a second save). Nothing else is written outside it except files you choose. |
 
 ## 4. Import

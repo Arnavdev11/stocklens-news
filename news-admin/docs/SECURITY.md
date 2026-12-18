@@ -15,14 +15,14 @@ The app is an **offline** Windows desktop program (Electron, portable `.exe`, no
 | **Network blocked at OS level (tested)** | the main process imports no networking module (static test) and its `fetch` is disabled | `test-network.py`: strace of the whole app (all processes) shows no IPv4/IPv6 connect, bind, listen or send. The app also runs fully inside a network namespace with no interfaces. A negative control proves the analyser catches a real connect and listen |
 | No network listener | none created; the only listening socket is Electron's single-instance lock, a local Unix-domain socket on Linux (a local OS lock on Windows), not a network port | strace analysis |
 | Strict CSP | `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; …` as a response header **and** a meta tag; `textContent` rendering only | static test (no innerHTML/eval) |
-| Filesystem limited | only `<userData>/vault/` with fixed file names (vault, `.prev`, `.tmp`, `before-restore-<stamp>` copies), and files the owner picks in a native dialog **opened by the main process** during that request | static test (no path in any IPC schema); handler tests |
+| Filesystem limited | only `<userData>/vault/` with fixed file names (vault, `.prev`, `.tmp`, `before-restore-<stamp>` copies, created exclusively and never overwritten: a taken name gets `-2`, `-3`, …), and files the owner picks in a native dialog **opened by the main process** during that request | static test (no path in any IPC schema); handler tests |
 | Packaged binary hardening | Electron fuses, read back from the built `.exe`: RunAsNode off; NODE_OPTIONS ignored; `--inspect` ignored; embedded ASAR integrity on; app loaded only from ASAR; file:// gets no extra privileges; cookie encryption on. The packaged app **refuses to start** with debugging or weakening switches (`--remote-debugging-port/pipe`, `--inspect`, `--no-sandbox`, `--disable-web-security`, `--user-data-dir`, proxy and host-rule switches, …) | `build-win.mjs` (fuse readback, packaged file list); `test-packaged.py` (behaviour on the Linux packaged build with the same configuration) |
 | Development self-test not shipped | excluded from the package; also gated by `!app.isPackaged` | `build-win.mjs` file list; `test-packaged.py` |
 
 ## Keys and secrets
 
 - **No private key in plaintext, anywhere.**
-  - The ECDSA P-256 key is generated and **immediately wrapped** with the vault's data key; only the wrapped bytes exist, inside the encrypted vault.
+  - The ECDSA P-256 key is generated and **immediately wrapped** with the vault's current data key; only the wrapped bytes exist, inside the encrypted vault.
   - While the vault is open it is unwrapped as a **non-extractable, sign-only** CryptoKey. Exporting it fails (tested), and a self-test signature proves it matches its public key.
   - Key rotation deletes the old wrapped private key; the old public key is kept as "retired".
 - **Never exposed through IPC, logs, exports or errors.**
@@ -35,9 +35,35 @@ The app is an **offline** Windows desktop program (Electron, portable `.exe`, no
   - encryption, wrong password, tampering (ciphertext and authenticated header), weakened KDF, and decompression bombs;
   - backup: the encrypted copy only;
   - restore: needs the password and a valid database, and keeps the previous vault as a `before-restore` copy;
-  - password change: the old password stops working, and data and key are kept;
+  - password change: the vault is **re-keyed** (see below); data, signing key and sequence are kept;
   - key rotation: requires the password; the new key signs; the old key is retired without its private part;
   - web-vault migration: the existing signing key keeps working, tested with a vault made by the web News Admin itself.
+
+## Password change = re-key (what it protects, and what it cannot)
+
+A password change does **not** just re-wrap the old data key under the new password. Up to commit `f10c8ba` it did, and the old password plus any older copy of the vault then recovered the data key and decrypted every later save, including the wrapped signing key (audit finding HIGH-1, fixed).
+
+Now, on **Change password**:
+1. The vault file on disk must open with the current password.
+2. A **new random 256-bit data key** is created and wrapped under the new password, with a new salt and IV.
+3. The signing private key is **re-wrapped with the new data key** inside WebCrypto. It is unwrapped from the old data key as a short-lived CryptoKey that is passed only to `wrapKey`; its bytes are never exported, returned, logged or written.
+   - Key id, public key, creation time and sequence are unchanged, so `trusted-keys.json` stays the same.
+4. All vault contents are **re-encrypted** with the new data key.
+5. The new file is opened again in memory with the new password, and its signing key is unlocked and self-tested. Only then is the file written, using the same atomic replace. If anything fails, the vault file is not changed and the open session keeps the old key. (A write that fails after its first step can leave `news-admin.vault.tmp`, encrypted under the new password; the next save removes it.)
+
+**What this guarantees (tested):** the old password plus any older copy cannot decrypt vault files saved after the change, nor unwrap the signing key stored in them. Older copies include backups, `news-admin.vault.prev`, `before-restore` copies and a web vault that was migrated. `password-rekey.test.mjs` proves it with an attacker written independently of the app's code. A positive control shows the attacker *can* read the old copy it holds. The tests cover a chain of changes, a vault made by the 0.2.0 build, and a migrated web vault. The same tests fail against the code before the fix.
+
+**What it cannot do:**
+- **Copies made before the change are not changed.** Backups, `.prev` and `before-restore` copies still open with the password that was in use when they were made. They still contain the **same signing key**, because the change keeps it (key id and sequence preserved). Treat every old backup as being as sensitive as the password it was made with.
+- **If an old password may have leaked:**
+  1. change the password, then
+  2. **rotate the signing key** (Vault → Rotate), and
+  3. replace the trusted public key on the Worker and in the Sender.
+
+  Only a new signing key is out of reach of old copies.
+- **Restoring an older backup brings back that backup's password and data key.** Change the password again afterwards if needed.
+- **No automatic migration.** An existing vault is not touched until its owner changes its password in this build. A vault whose password was changed with an earlier build keeps that weakness until its password is changed once more with this build.
+- **Same file format.** The format and settings are unchanged, so a re-keyed vault still opens in the 0.2.0 build. This is tested with the 0.2.0 code.
 
 ## Electron supply-chain and update risks (read before installing)
 

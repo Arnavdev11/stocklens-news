@@ -184,17 +184,22 @@ test("vault: decompression bomb inside a validly encrypted vault is refused", as
   await assert.rejects(V.openDoc(JSON.stringify({ ...h, data: { iv: V.b64(iv), ciphertext: V.b64(ct) } }), PW), /too large/);
 });
 
-test("vault: password change keeps the data and the signing key; old password stops working", async () => {
+test("vault: password change re-keys (new data key), keeps the data and the signing key; old password refused on the new file", async () => {
   const key = await V.createKey(PW);
   const st = S.emptyState(NOW);
   const made = await V.createSigningKey(key, NOW); S.setSigningKey(st, made.record);
   const text = await V.seal(key, st, NOW);
-  const nk = await V.changePassword(text, PW, "a different long passphrase 9", "a different long passphrase 9");
-  const text2 = await V.seal(nk, st, NOW);
+  const r = await V.changePassword(text, PW, "a different long passphrase 9", "a different long passphrase 9", NOW);
+  const text2 = r.text;
   await assert.rejects(V.openDoc(text2, PW), /wrong password/);
   const back = await V.openDoc(text2, "a different long passphrase 9");
   const signer = await V.unlockSigningKey(back.key, back.state.signing.current);
   assert.equal(signer.keyId, made.record.key_id);
+  assert.equal(r.signer.keyId, made.record.key_id);
+  assert.notEqual(JSON.parse(text2).key.wrapped, JSON.parse(text).key.wrapped);                    // a different wrapped data key ...
+  assert.notEqual(JSON.parse(text2).kdf.salt, JSON.parse(text).kdf.salt);                          // ... under a new salt
+  assert.notEqual(back.state.signing.current.wrapped_private, made.record.wrapped_private);         // signing key re-wrapped
+  await assert.rejects(V.unlockSigningKey(key, back.state.signing.current), /could not be unlocked/); // old data key cannot unwrap it
   await assert.rejects(V.changePassword(text, "wrong password here", "x".repeat(20) + "abcde", "x".repeat(20) + "abcde"), /wrong password/);
   await assert.rejects(V.changePassword(text, PW, "abc", "abc"), /at least 12/);
 });

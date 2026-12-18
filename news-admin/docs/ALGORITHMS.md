@@ -130,4 +130,5 @@ The vault uses the same cryptography as the web News Admin:
 - The data key encrypts gzip(JSON state), with the header as AAD.
 - Format: `stocklens-news-admin-desktop`.
 - The data-key AAD is identical to the web vault's, so migrating keeps the same password-wrapped data key, and the existing signing-key record works unchanged.
+- **Password change re-keys:** a new random data key, the contents re-encrypted, and the signing key re-wrapped with it (WebCrypto `unwrapKey`, then `wrapKey`, never exported). Key id, public key and sequence are unchanged. The result is verified in memory before it is written. The file format does not change. See SECURITY.md, "Password change = re-key".
 - The signing key is ECDSA P-256. It is wrapped with the data key (WebCrypto `wrapKey`, AES-GCM, AAD bound to key id and public key) and unwrapped only as a non-extractable, sign-only key.

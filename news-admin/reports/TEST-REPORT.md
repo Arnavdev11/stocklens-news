@@ -2,13 +2,13 @@
 
 - **Date:** 18 December 2026.
 - **Branch:** `feat/phase2-news-admin` (local commits only), based on `feat/phase1-news-pipeline` at `08daaa6`.
-- **Revisions:** company-name extraction removed; **DOCX list detection fixed** (numbering inherited from paragraph styles such as Word's "List Number"); **vault backward compatibility verified** against a vault created by the previous build, plus a read-only vault check; all suites re-run on the final code.
+- **Revisions:** company-name extraction removed; **DOCX list detection fixed** (numbering inherited from paragraph styles such as Word's "List Number"); **vault backward compatibility verified** against a vault created by the previous build, plus a read-only vault check; **password change now re-keys the vault** (audit finding HIGH-1); **before-restore copies can no longer overwrite each other**; all suites re-run on the final code.
 - **Environment:** Linux x64; Node v22.23.5 / npm 10.9.9; Electron 45.8.1 (Chromium OS sandbox active, as an unprivileged user); xvfb.
 - **Command:** `news-admin/scripts/test-all.sh`. Every suite below ran in one pass and finished with `ALL NEWS ADMIN TESTS PASSED`.
 
 | # | Suite | Result |
 |---|---|---|
-| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **45 / 45 pass** |
+| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **58 / 58 pass** |
 | 2 | Electron UI tests: Playwright drives the real app (`scripts/test-electron.sh`) | **6 / 6 pass** |
 | 3 | OS-level network test: strace of all processes + empty network namespace (`scripts/test-network.py`) | **10 / 10 checks pass** |
 | 4 | Packaged-build test (`scripts/test-packaged.py`) | **10 / 10 checks pass** |
@@ -16,9 +16,37 @@
 | 6 | Frozen Phase 1 suite (`npm test`), with `news-admin/` present | **17 / 17 + Sender build check + 29 / 29 Worker tests pass** |
 | 7 | Windows build (`scripts/build-win.mjs`) | **BUILD CHECK: PASS** (fuses read back from the `.exe`; packaged file list clean) |
 
-**Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,484,073 bytes, SHA-256 `62cc48f4d107f244a2327aa72822b7ac8a05947c66573dc52d730e7952e6cf48`. It is unsigned and was not run on Windows; see WINDOWS-SMOKE-TEST.md.
+**Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,484,073 bytes, SHA-256 `62cc48f4d107f244a2327aa72822b7ac8a05947c66573dc52d730e7952e6cf48`. It is unsigned; see WINDOWS-SMOKE-TEST.md. **It predates the re-key fix**: it still has the HIGH-1 behaviour. A new `.exe` with the fix has not been built yet; that is a release step awaiting approval.
 
-## 1. Node tests (45)
+## 1. Node tests (58)
+
+**Before-restore copies are never overwritten** (`before-restore.test.mjs`, 5 tests). Previously, two restores within the same clock second used the same `before-restore` name, and the second copy replaced the first.
+- Three restores in the same second keep three copies (`…-113000`, `-2`, `-3`). Each copy holds the vault exactly as it was just before its own restore, and the read-only vault check lists all three.
+- Files already holding the would-be names (`…-113000` and `-2`) are left byte-identical; the new copy becomes `-3`.
+- With all 999 names for that second taken, the restore is refused. The vault is not replaced, and no file is added or changed.
+- A copy that fails midway removes only its own partial file. The vault and the existing copies are unchanged, and the next restore works.
+- Only exact names are allowed (`-2` … `-999`); `-1`, `-01`, `-1000`, path tricks and bad stamps are never listed, read or written.
+- **Mutation check:** run against the previous `files.mjs`, all 5 tests fail; all three restores reuse the same name.
+
+
+**Password change = re-key** (`password-rekey.test.mjs`, 8 tests: the HIGH-1 security regression). An attacker implemented independently of the app's code takes an older vault copy with its password and recovers the raw data key. It then tries to decrypt newer files and unwrap their signing key. A positive control shows it succeeds on the copy it holds.
+- Old password + the pre-change file cannot decrypt the file written by the change, nor a later save; cannot unwrap the re-wrapped signing key; the raw data keys differ. The app refuses the old password on the new file.
+- A chain of changes A→B→C: three different data keys; neither (A, A-copy) nor (B, B-copy) opens the C file.
+- Only `wrapped_private`/`iv` change. Key id, public key, sequence, items and history are identical. The re-wrapped key stays non-extractable, and signing continues with a higher sequence. Phase 1 verifies with the **unchanged** trusted key.
+- A wrong current password, a weak or mismatched new password, or a damaged file is refused. A vault without a signing key also re-keys.
+- **Through IPC:**
+  - after a change, the backup file is untouched, and `.prev` is the pre-change save;
+  - neither the backup nor `.prev` (with the old password) can open the new vault or a later save;
+  - lock, then the old password is refused and the new one opens;
+  - signing continues with the same key; both editions verify with Phase 1, and history is kept;
+  - the pre-change backup restores only with its own (old) password, keeping a `before-restore` copy; a backup made after the change restores with the new one.
+- A failed write during the change leaves the vault file and the open session unchanged (the old password still opens).
+- **Compatibility:**
+  - the 0.2.0 build's vault opens unchanged, re-keys, keeps key `k_b4d2335616e22447` and sequence `1797540605177`, and signs a higher sequence;
+  - a vault migrated from the web News Admin re-keys away from the web vault's data key (the web vault file is never written).
+- **Mutation check:** run against the code before the fix, the attacker tests fail with "old data key decrypts the NEW file".
+- **Cross-build (manual check):** the 0.2.0 build's vault code opens a re-keyed vault (same key and sequence). A save made by that code still opens in the new build.
+
 
 **Backward compatibility** (`compat.test.mjs`, 4 tests). The fixture `prev-build-0.2.0-vault.txt` was created by the **previous build** (commit `821449d`, the code of the earlier `.exe`), driven through its real Electron UI. It contains a signed edition.
 - The current build opens the fixture with its password: signing key `k_b4d2335616e22447` and last sequence `1797540605177` are unchanged; items and the signed edition are intact. The previous build's signed edition verifies with Phase 1.
@@ -69,7 +97,7 @@
 - **Seal and open:** create, seal and open work; the wrong password is refused.
 - **Tampering refused:** changed ciphertext, a changed (authenticated) header, a weakened KDF, an extra field. No plain text in the file.
 - **Decompression bomb** inside a validly encrypted vault is refused.
-- **Password change:** the data and signing key are kept, and the old password stops working.
+- **Password change:** re-keys the vault (new data key; signing key re-wrapped); data, signing key and sequence are kept; the old data key cannot unwrap the re-wrapped key.
 - **Signing key:**
   - non-extractable and sign-only;
   - pkcs8 and jwk export both fail;

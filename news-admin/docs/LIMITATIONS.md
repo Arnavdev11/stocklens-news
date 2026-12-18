@@ -28,6 +28,7 @@
 - **Unsigned binary.** There is no publisher verification; integrity relies on comparing SHA-256 hashes.
 - **Supply chain.** The pinned lock file protects reproducibility, not the honesty of the pinned releases. Building runs npm packages with the user's rights.
 - **Portable format.** The `.exe` self-extracts to a temporary folder on each start, which the same user can modify while it runs.
+- **Old copies after a password change.** A password change re-keys the vault, so older copies cannot open newer saves. But backups, `.prev` and `before-restore` copies made earlier still open with the old password and hold the same signing key. If an old password may have leaked, also rotate the signing key. See SECURITY.md, "Password change = re-key".
 - **PBKDF2.** 600,000 rounds of PBKDF2-SHA-256 match the existing vault format, so migration works. A memory-hard KDF (scrypt/Argon2) would resist GPU guessing better. A weak password is the main risk to a stolen vault or backup file.
 - **The fixture `test/fixtures/prev-build-0.2.0-vault.txt`** (and its signed edition) was made by the previous build with a throwaway key and a published test password. Like the web-vault fixture below, never trust its public key.
 - **The fixture `test/fixtures/web-vault-v1.txt`** is an encrypted vault with a throwaway test key and a published test password (in the tests). It is not trusted anywhere; never put its public key in `NEWS_TRUSTED_KEYS`.
