@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { createHandlers } from "./main/handlers.mjs";
 import { CHANNELS } from "./main/validate.mjs";
 import * as F from "./main/files.mjs";
+import { createDiag } from "./main/diag.mjs";
+import { createStartupGuard, EXIT, SHOW_TIMEOUT_MS } from "./main/startup.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, "ui");
@@ -26,14 +28,25 @@ export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img
 // A packaged build refuses to start with any debugging / remote-control switch. (The fuses already disable Node's --inspect and
 // NODE_OPTIONS; Chromium's own remote-debugging switches are not covered by fuses, so they are refused here.)
 const FORBIDDEN_SWITCH = /^--(remote-debugging-(port|pipe|address)|remote-allow-origins|inspect(-brk|-port)?|js-flags|enable-logging|v|vmodule|proxy-server|proxy-pac-url|host-rules|host-resolver-rules|ignore-certificate-errors|disable-web-security|no-sandbox|disable-gpu-sandbox|user-data-dir|load-extension|remote-debugging-targets)(=|$)/i;
-if (app.isPackaged && process.argv.slice(1).some((a) => FORBIDDEN_SWITCH.test(a))) { process.stderr.write("StockLens News Admin: refusing to start with a debugging or security-weakening command-line switch.\n"); app.exit(2); }
+const REFUSED = app.isPackaged && process.argv.slice(1).some((a) => FORBIDDEN_SWITCH.test(a));
+if (REFUSED) { process.stderr.write("StockLens News Admin: refusing to start with a debugging or security-weakening command-line switch.\n"); app.exit(EXIT.SWITCH); }
+// Startup diagnostics (local file in the data folder; see main/diag.mjs). Started only AFTER the switch check, so a refused
+// launch never creates anything (a refused --user-data-dir could otherwise point it at another folder).
+const diag = createDiag({ write: (line) => F.appendDiagnostics(line) });
+if (!REFUSED) {
+  F.setDataDir(app.getPath("userData"));
+  diag.log("start", { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
+    platform: process.platform, arch: process.arch, packaged: app.isPackaged });
+}
 globalThis.fetch = () => Promise.reject(new Error("network access is disabled in News Admin"));
 for (const [k, v] of [["disable-background-networking"], ["disable-component-update"], ["disable-domain-reliability"], ["no-pings"],
   ["disable-breakpad"], ["disable-sync"], ["metrics-recording-only"], ["no-first-run"], ["disable-features", "AutofillServerCommunication,MediaRouter,OptimizationHints,NetworkTimeServiceQuerying,SpareRendererForSitePerProcess"],
   ["host-resolver-rules", "MAP * ~NOTFOUND"]]) app.commandLine.appendSwitch(k, v);
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, stream: false } }]);
-if (!app.requestSingleInstanceLock()) app.quit();
+// One instance per Windows user (one vault). A second launch hands over to the running window and exits with code 0.
+const GOT_LOCK = !REFUSED && app.requestSingleInstanceLock();
+if (!REFUSED && !GOT_LOCK) { diag.log("single-instance-lock-not-obtained"); app.quit(); }
 
 let win = null;
 const log = (channel, outcome) => { if (!app.isPackaged) process.stdout.write("[news-admin] " + channel + " refused: " + outcome + "\n"); };
@@ -43,6 +56,24 @@ const handlers = createHandlers({
   log,
 });
 export const blocked = [];                                            // test visibility only (dev self-test)
+const live = () => (win && !win.isDestroyed() ? win : null);
+const guard = createStartupGuard({
+  log: diag.log,
+  show: () => { const w = live(); if (w) { if (w.isMinimized()) w.restore(); w.show(); } },
+  focus: () => { const w = live(); if (w) w.focus(); },
+  reload: () => { const w = live(); if (w) w.webContents.reload(); },
+  lock: () => handlers.lock(),
+  notify: (message) => { const w = live(); if (w) dialog.showMessageBox(w, { type: "warning", title: "StockLens News Admin", message, buttons: ["OK"] }).catch(() => {}); },
+  errorBox: (title, message) => dialog.showErrorBox(title, message),
+  exit: (code) => app.exit(code),
+  now: () => Date.now(),
+  isAppUrl: (url) => url === ORIGIN + "/index.html",
+});
+process.on("uncaughtException", (e) => guard.fatal(e));
+process.on("unhandledRejection", (e) => guard.fatal(e));
+if (GOT_LOCK) app.on("second-instance", () => guard.secondInstance());
+app.on("child-process-gone", (_e, d) => guard.childGone(d));
+app.on("will-quit", () => diag.log("quit"));
 
 function hardenSession(ses) {
   ses.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (d, cb) => {
@@ -81,7 +112,8 @@ function senderOk(event) {
 }
 
 app.whenReady().then(async () => {
-  F.setDataDir(app.getPath("userData"));
+  if (!GOT_LOCK) return;
+  diag.log("ready");
   hardenSession(session.defaultSession);
   Menu.setApplicationMenu(null);
   for (const channel of Object.keys(CHANNELS)) {
@@ -98,10 +130,16 @@ app.whenReady().then(async () => {
       spellcheck: false, navigateOnDragDrop: false, devTools: !app.isPackaged, safeDialogs: true, disableDialogs: true,
     },
   });
-  win.once("ready-to-show", () => win.show());
+  diag.log("window-created");
+  win.once("ready-to-show", () => guard.readyToShow());
+  setTimeout(() => guard.timeout(), SHOW_TIMEOUT_MS);                 // show it anyway if the page never signals ready
+  win.webContents.on("render-process-gone", (_e, d) => guard.rendererGone(d));
+  win.webContents.on("did-fail-load", (_e, code, description, url, isMainFrame) => guard.failLoad(code, description, url, isMainFrame));
+  win.on("unresponsive", () => guard.unresponsive());
+  win.on("responsive", () => guard.responsive());
   setInterval(() => { if (handlers.tick() && win) win.webContents.reload(); }, 60 * 1000).unref();   // idle lock; the page then shows "locked"
   win.on("closed", () => { handlers.lock(); win = null; });
-  await win.loadURL(ORIGIN + "/index.html");
+  await win.loadURL(ORIGIN + "/index.html").catch(() => {});          // a real failure is handled by did-fail-load (exit code 4)
   if (!app.isPackaged && process.env.NEWS_ADMIN_SELFTEST === "1") {
     const { runSelfTest } = await import("./main/selftest.mjs");
     await runSelfTest({ app, win, handlers, blocked, session, BrowserWindow });

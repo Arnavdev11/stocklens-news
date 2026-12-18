@@ -39,6 +39,8 @@ The app has no network access of any kind, and Phase 1 is used unchanged.
 ```
 news-admin/
   app/main.mjs            Electron main process: window, session hardening, IPC wiring, startup checks
+  app/main/startup.mjs    second launch, startup timeout, renderer / page-load / main-process failures, exit codes
+  app/main/diag.mjs       local startup log (fixed events, safe tokens only; never secrets)
   app/preload.cjs         sandboxed preload: exposes only newsAdmin.call()
   app/main/               IPC schemas (validate.mjs), handlers (handlers.mjs), file access (files.mjs), dev self-test
   app/core/               pure logic: zip, docx, sheet, paste, categories, rights, dedupe, sources, vault, store, phase1 bridge

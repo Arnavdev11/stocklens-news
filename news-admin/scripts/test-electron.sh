@@ -11,4 +11,4 @@ node "$REPO/news-admin/scripts/stage.mjs" --stage "$STAGE" --install
 SANDBOX="$STAGE/node_modules/electron/dist/chrome-sandbox"
 chown root:root "$SANDBOX" && chmod 4755 "$SANDBOX"
 chmod -R o+rX "$STAGE"; d="$STAGE"; while [ "$d" != "/" ]; do chmod o+x "$d" 2>/dev/null || true; d="$(dirname "$d")"; done
-su "$USER_NAME" -s /bin/bash -c "cd '$STAGE' && NODE_OPTIONS= xvfb-run -a node --test --test-concurrency=1 test-electron/ui.test.mjs test-electron/compat.test.mjs"
+su "$USER_NAME" -s /bin/bash -c "cd '$STAGE' && NODE_OPTIONS= xvfb-run -a node --test --test-concurrency=1 test-electron/ui.test.mjs test-electron/compat.test.mjs test-electron/startup.test.mjs"

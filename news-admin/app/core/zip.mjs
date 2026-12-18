@@ -1,5 +1,6 @@
 // Minimal, defensive ZIP reader (for .docx and .xlsx) and writer (tests only). Main process only (uses node:zlib).
-// Refuses: encrypted entries, ZIP64, unknown compression, too many entries, oversized or "zip bomb" content.
+// Refuses: encrypted entries, ZIP64, unknown compression, too many entries, oversized or "zip bomb" content, and any part whose
+// CRC-32 does not match the checksum recorded in the ZIP directory (damaged or altered content).
 import zlib from "node:zlib";
 
 export const ZIP_LIMITS = Object.freeze({ MAX_FILE: 25 * 1024 * 1024, MAX_ENTRIES: 5000, MAX_ENTRY: 32 * 1024 * 1024, MAX_TOTAL: 96 * 1024 * 1024 });
@@ -8,6 +9,10 @@ export class ZipError extends Error {}
 
 function u16(b, o) { return b[o] | (b[o + 1] << 8); }
 function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+
+/* CRC-32 (IEEE 802.3, the ZIP checksum), table-driven; self-contained so it does not depend on the runtime's zlib version */
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+export function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
 
 /* bytes -> Map(name -> { size, read(): Uint8Array }) */
 export function readZip(bytes, limits = ZIP_LIMITS) {
@@ -25,7 +30,7 @@ export function readZip(bytes, limits = ZIP_LIMITS) {
   let p = cdOff, total = 0;
   for (let n = 0; n < count; n++) {
     if (p + 46 > eocd || u32(bytes, p) !== 0x02014b50) throw new ZipError("damaged file (ZIP entry)");
-    const flags = u16(bytes, p + 8), method = u16(bytes, p + 10), csize = u32(bytes, p + 20), usize = u32(bytes, p + 24);
+    const flags = u16(bytes, p + 8), method = u16(bytes, p + 10), crc = u32(bytes, p + 16), csize = u32(bytes, p + 20), usize = u32(bytes, p + 24);
     const nlen = u16(bytes, p + 28), xlen = u16(bytes, p + 30), clen = u16(bytes, p + 32), loc = u32(bytes, p + 42);
     const name = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(p + 46, p + 46 + nlen));
     p += 46 + nlen + xlen + clen;
@@ -50,6 +55,7 @@ export function readZip(bytes, limits = ZIP_LIMITS) {
           catch (e) { throw new ZipError("damaged or oversized part inside the file"); }
         }
         if (res.length !== usize) throw new ZipError("damaged file (size mismatch)");
+        if (crc32(res) !== crc) throw new ZipError("damaged file (checksum mismatch in " + name.slice(0, 60) + ")");
         return new Uint8Array(res.buffer, res.byteOffset, res.length);
       },
     });

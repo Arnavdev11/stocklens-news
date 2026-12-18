@@ -4,8 +4,10 @@
 // The renderer can never send a path: no IPC request carries one, and dialogs are opened by the main process.
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
+import { LOG_NAME, MAX_LOG_BYTES } from "./diag.mjs";
 
-export const NAMES = Object.freeze({ VAULT: "news-admin.vault", PREV: "news-admin.vault.prev", TMP: "news-admin.vault.tmp" });
+export const NAMES = Object.freeze({ VAULT: "news-admin.vault", PREV: "news-admin.vault.prev", TMP: "news-admin.vault.tmp", LOG: LOG_NAME });
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 export const MAX_VAULT_BYTES = 50 * 1024 * 1024;
 /* before-restore copies: news-admin.vault.before-restore-YYYYMMDD-HHMMSS, then -2 ... -999 when that name is already taken */
@@ -44,13 +46,31 @@ export function readVault() {
   if (st.size > MAX_VAULT_BYTES) throw new FileError("the vault file is too large");
   return fs.readFileSync(p, "utf8");
 }
-/* atomic replace: write temp, flush, keep the previous file as .prev, rename */
+/* atomic replace: write temp, flush, keep the previous file as .prev, rename.
+   The temp file is the app's own fixed-name scratch file: a stale one (left by a crash) is removed first, a fresh one is created
+   exclusively, and on ANY failure it is removed again, so a failed save leaves no copy of the new contents behind. */
 export function writeVault(text) {
   const tmp = dataPath(NAMES.TMP), cur = dataPath(NAMES.VAULT), prev = dataPath(NAMES.PREV);
-  const fd = fs.openSync(tmp, "w", 0o600);
-  try { fs.writeFileSync(fd, text, "utf8"); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  if (fs.existsSync(cur)) fs.copyFileSync(cur, prev);
-  fs.renameSync(tmp, cur);
+  removeOwnTemp(tmp);
+  const fd = fs.openSync(tmp, "wx", 0o600);
+  try {
+    try { fs.writeFileSync(fd, text, "utf8"); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    if (fs.existsSync(cur)) fs.copyFileSync(cur, prev);
+    fs.renameSync(tmp, cur);
+  } catch (e) { removeOwnTemp(tmp); throw e; }
+}
+function removeOwnTemp(p) { try { if (fs.lstatSync(p).isFile()) fs.unlinkSync(p); } catch (e) { /* absent, or not a plain file: left alone */ } }
+
+/* startup diagnostics (see diag.mjs): append one line; past MAX_LOG_BYTES keep only the newest half. Never throws. */
+export function appendDiagnostics(line) {
+  try {
+    const p = dataPath(NAMES.LOG);
+    fs.appendFileSync(p, line, { encoding: "utf8", mode: 0o600 });
+    if (fs.statSync(p).size > MAX_LOG_BYTES) {
+      const t = fs.readFileSync(p, "utf8"), keep = t.slice(t.length - Math.floor(MAX_LOG_BYTES / 2));
+      fs.writeFileSync(p, keep.slice(keep.indexOf("\n") + 1), { encoding: "utf8", mode: 0o600 });
+    }
+  } catch (e) { /* diagnostics must never break the app */ }
 }
 /* Copy the current vault to a NEW before-restore file. Never overwrites: each attempt uses exclusive creation (COPYFILE_EXCL),
    so the operating system refuses to replace any existing file, even one created a moment earlier. A taken name gets the next
@@ -80,11 +100,15 @@ export function readPicked(p, max = MAX_IMPORT_BYTES) {
   if (st.size > max) throw new FileError("the file is larger than " + Math.round(max / 1048576) + " MB");
   return new Uint8Array(fs.readFileSync(p));
 }
-/* a path the owner just picked in a Save dialog */
+/* a path the owner just picked in a Save dialog (the dialog itself asks before replacing an existing file).
+   Written through a temp file beside it that is created EXCLUSIVELY under a random name (so no existing file can be touched)
+   and removed again on any failure; the chosen file is replaced only by the final rename. */
 export function writePicked(p, text) {
   if (typeof p !== "string" || !path.isAbsolute(p)) throw new FileError("no file chosen");
-  const tmp = p + ".tmp-" + process.pid;
-  fs.writeFileSync(tmp, text, { encoding: "utf8", mode: 0o600 });
-  fs.renameSync(tmp, p);
+  const tmp = p + ".tmp-" + crypto.randomBytes(6).toString("hex");
+  try { fs.writeFileSync(tmp, text, { encoding: "utf8", mode: 0o600, flag: "wx" }); }
+  catch (e) { if (!e || e.code !== "EEXIST") removeOwnTemp(tmp); throw e; }      // EEXIST: not ours, never touched
+  try { fs.renameSync(tmp, p); }
+  catch (e) { removeOwnTemp(tmp); throw e; }
 }
 export function baseName(p) { return path.basename(String(p)).slice(0, 120); }

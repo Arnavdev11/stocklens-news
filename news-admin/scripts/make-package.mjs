@@ -1,7 +1,7 @@
 // Generates the News Admin package.json at BUILD time, into the staging folder (never into the repository: the Phase 1
 // repository guard allows no extra JSON files, and this keeps it that way). Every dependency version is pinned exactly here.
 export const VERSIONS = Object.freeze({
-  electron: "45.8.1",
+  electron: "45.8.2",
   "electron-builder": "26.18.0",
   "playwright-core": "1.66.0",       // tests only (Electron UI tests); not packaged
   "hash-wasm": "4.12.0",              // tests only (BLAKE3 cross-check lives in Phase 1; kept for parity); not packaged

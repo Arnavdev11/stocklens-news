@@ -2,23 +2,60 @@
 
 - **Date:** 18 December 2026.
 - **Branch:** `feat/phase2-news-admin` (local commits only), based on `feat/phase1-news-pipeline` at `08daaa6`.
-- **Revisions:** company-name extraction removed; **DOCX list detection fixed** (numbering inherited from paragraph styles such as Word's "List Number"); **vault backward compatibility verified** against a vault created by the previous build, plus a read-only vault check; **password change now re-keys the vault** (audit finding HIGH-1); **before-restore copies can no longer overwrite each other**; all suites re-run on the final code.
-- **Environment:** Linux x64; Node v22.23.5 / npm 10.9.9; Electron 45.8.1 (Chromium OS sandbox active, as an unprivileged user); xvfb.
+- **Revisions:** company-name extraction removed; **DOCX list detection fixed** (numbering inherited from paragraph styles such as Word's "List Number"); **vault backward compatibility verified** against a vault created by the previous build, plus a read-only vault check; **password change now re-keys the vault** (audit finding HIGH-1); **before-restore copies can no longer overwrite each other**; **startup remediation** (second launch hands over, startup timeout, renderer and load failures handled, local startup log), **ZIP CRC-32 checking**, **temp-file cleanup**, **Electron 45.8.2**; all suites re-run on the final code.
+- **Environment:** Linux x64; Node v22.23.5 / npm 10.9.9; Electron 45.8.2 (Chromium OS sandbox active, as an unprivileged user); xvfb.
 - **Command:** `news-admin/scripts/test-all.sh`. Every suite below ran in one pass and finished with `ALL NEWS ADMIN TESTS PASSED`.
 
 | # | Suite | Result |
 |---|---|---|
-| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **58 / 58 pass** |
-| 2 | Electron UI tests: Playwright drives the real app (`scripts/test-electron.sh`) | **6 / 6 pass** |
+| 1 | Node tests: `node --test news-admin/test/*.test.mjs` (core, IPC handlers, static) | **74 / 74 pass** |
+| 2 | Electron UI tests: Playwright drives the real app (`scripts/test-electron.sh`) | **10 / 10 pass** |
 | 3 | OS-level network test: strace of all processes + empty network namespace (`scripts/test-network.py`) | **10 / 10 checks pass** |
-| 4 | Packaged-build test (`scripts/test-packaged.py`) | **10 / 10 checks pass** |
+| 4 | Packaged-build test (`scripts/test-packaged.py`) | **16 / 16 checks pass** |
 | 5 | Phase 1 compatibility through the real, unchanged Phase 1 Worker (`scripts/test-phase1-compat.mjs`) | **10 / 10 checks pass** |
 | 6 | Frozen Phase 1 suite (`npm test`), with `news-admin/` present | **17 / 17 + Sender build check + 29 / 29 Worker tests pass** |
 | 7 | Windows build (`scripts/build-win.mjs`) | **BUILD CHECK: PASS** (fuses read back from the `.exe`; packaged file list clean) |
 
 **Built executable:** `StockLensNewsAdmin-0.2.0-portable-x64.exe`, 109,484,073 bytes, SHA-256 `62cc48f4d107f244a2327aa72822b7ac8a05947c66573dc52d730e7952e6cf48`. It is unsigned; see WINDOWS-SMOKE-TEST.md. **It predates the re-key fix**: it still has the HIGH-1 behaviour. A new `.exe` with the fix has not been built yet; that is a release step awaiting approval.
 
-## 1. Node tests (58)
+## Startup, ZIP and temp-file remediation (audit D1, D2, D4, D5)
+
+**Node tests** (`startup.test.mjs` 8 tests, `zip-temp.test.mjs` 8 tests):
+- **D1, second launch:** the running window is shown and focused, even if it never became ready, and the hand-over is logged. A second launch never exits the running app.
+- **D2, window and renderer:**
+  - The window is shown exactly once: on ready-to-show, or after the 10-second timeout.
+  - A dead renderer locks the vault, reloads and notifies. More than 3 failures within 60 s end the app with exit code 3. Failures spread over time keep reloading, and a clean renderer exit is only logged.
+  - Only a failure to load the app's own page ends the app (exit code 4). Blocked navigations, sub-frames and ERR_ABORTED are logged only, and URLs are never logged.
+  - An unexpected main-process error logs its class name only and exits with code 5, even if the dialog or lock fails.
+- **D2, startup log:**
+  - Only fixed events and allow-listed fields are written. Every value is reduced to a token of at most 40 safe characters, so paths, script tags, line breaks and right-to-left marks are removed.
+  - The file is capped at 64 KB and keeps the newest whole lines, with permissions 0600 on Linux.
+  - Logging never throws, and the vault check ignores the log.
+- **D4, ZIP checksums:**
+  - The CRC-32 gives the standard check value and matches zlib on 200 KB of random data.
+  - A stored part altered by one bit (same size) is refused with "checksum mismatch in word/document.xml"; so are deflated DOCX and XLSX parts whose recorded checksum is wrong.
+  - Through IPC, the owner sees the reason and nothing is imported.
+- **D5, temp files:**
+  - A Save that fails at the write (a partial temp file) or at the rename leaves no temp file, and the chosen file is unchanged.
+  - A temp name that is already taken is never touched.
+  - A vault save that fails at the `.prev` copy or the rename leaves no `news-admin.vault.tmp`. A stale scratch file is replaced, and a folder in its place is left alone (the save is refused).
+  - Through IPC, a failed password change and a failed backup leave no temp file, and the old password still opens the vault.
+- **Mutation check:** against the previous `zip.mjs` and `files.mjs`, 7 of the 8 D4/D5 tests fail. The one that passes only checks the CRC values themselves.
+
+**Electron UI** (`test-electron/startup.test.mjs`, 4 tests, real app, OS sandbox on):
+- startup is logged (versions only);
+- a second launch exits with code 0 within 30 s, the minimised window is restored, there is still one window, and both instances logged the hand-over;
+- `forcefullyCrashRenderer()` leads to: renderer-gone logged, the vault locked, the window reloaded, the notice shown, and the vault opening again;
+- the log contains no password, news text, key-material words or paths, and every line matches the safe format.
+
+**Packaged build** (6 new checks):
+- a refused `--user-data-dir` makes the app write nothing there;
+- the first instance keeps running and a second launch exits with code 0;
+- the hand-over is logged by both instances;
+- startup and window-shown are logged with `packaged=yes`;
+- every log line is in the safe format, with no paths.
+
+## 1. Node tests (74, including the 16 above)
 
 **Before-restore copies are never overwritten** (`before-restore.test.mjs`, 5 tests). Previously, two restores within the same clock second used the same `before-restore` name, and the second copy replaced the first.
 - Three restores in the same second keep three copies (`…-113000`, `-2`, `-3`). Each copy holds the vault exactly as it was just before its own restore, and the read-only vault check lists all three.

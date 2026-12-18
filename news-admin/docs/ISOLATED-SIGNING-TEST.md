@@ -29,7 +29,7 @@ Never put the test keys in `NEWS_TRUSTED_KEYS`, and never use this kit in your o
 
 **0.1** Open News Admin, open your vault, Vault tab → **Check vault files**. Write down `news-admin.vault`'s **Last saved** time and **Password-lock ID**. Close News Admin (close the window).
 
-**0.2** Unzip `NewsAdminTestKit.zip` to `C:\Users\Public\NewsAdminTestKit`. Copy `StockLensNewsAdmin-0.2.0-portable-x64.exe` into the same folder. (The Public folder is readable by both accounts; everything in it is fictional or public.)
+**0.2** Unzip `NewsAdminTestKit.zip` to `C:\Users\Public\NewsAdminTestKit`. Copy the `.exe` under test (for example `StockLensNewsAdmin-0.2.0-<commit>-portable-x64.exe`) into the same folder. (The Public folder is readable by both accounts; everything in it is fictional or public.)
 
 **0.3** *Optional:* in PowerShell, `Get-FileHash C:\Users\Public\NewsAdminTestKit\* -Algorithm SHA256`. Compare with `README-TEST.txt` and with the `.exe` hash you already verified.
 
@@ -47,7 +47,7 @@ Never put the test keys in `NEWS_TRUSTED_KEYS`, and never use this kit in your o
 
 ## Part 2 - restore the disposable test vault
 
-**2.1** Double-click `Desktop\NewsAdminTestKit\StockLensNewsAdmin-0.2.0-portable-x64.exe`. If SmartScreen appears: More info → Run anyway.
+**2.1** Double-click the `.exe` in `Desktop\NewsAdminTestKit`. If SmartScreen appears: More info → Run anyway. If nothing appears within 15 seconds, stop and follow WINDOWS-SMOKE-TEST.md, "If the app does not open"; record this test as SKIPPED, not passed.
 *Expected: the **Start** screen with three choices, as in `screenshots\01-start-screen.png`.* If you see "Open the vault" instead, stop: you are in the wrong account.
 
 **2.2** In **Restore a backup**, type the password `TEST-ONLY fictional vault 2026`, click **Choose backup file…**, and pick `Desktop\NewsAdminTestKit\NewsAdmin-TEST-vault.vault`.

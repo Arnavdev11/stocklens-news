@@ -33,6 +33,20 @@ This is the developer's own review against the owner's mandatory requirements, w
    - Older copies still open with their old password and hold the same signing key. This is documented, and the remedy for a suspected leak is a key rotation.
 7. **Before-restore copies could overwrite each other** (found while reviewing HIGH-1). Two restores within the same clock second produced the same `before-restore` name, so the second copy replaced the first. **Fixed:** each copy is now created with exclusive creation (`COPYFILE_EXCL`), so the operating system never replaces an existing file. A taken name gets the next suffix (`-2` … `-999`), and a failed copy removes only its own partial file. `test/before-restore.test.mjs` (5 tests) covers this; the tests fail against the old code.
 8. **SECURITY.md overstated the password-change failure path.** It said "nothing is written". A write that fails after its first step can leave `news-admin.vault.tmp` (encrypted under the new password; the next save removes it). It now says that the vault file is not changed, and mentions the `.tmp` file.
+9. **Second launch exited silently (D1, final audit).** When another instance held the single-instance lock, a launch exited with code 0 and showed nothing. Reproduced on the packaged build; this is a likely cause of the Windows report "exit code 0, no window". **Fixed:** the running window is restored and focused, and both instances write it to the startup log.
+10. **No startup diagnostics (D2).** The window was shown only on ready-to-show; renderer crashes and page-load failures were not handled; the packaged app logged nothing. **Fixed:**
+    - a 10-second show timeout;
+    - a dead renderer locks the vault and reloads, and repeated failures exit with code 3;
+    - a failure to load the app's own page exits with code 4, and an unexpected main-process error with code 5;
+    - a local, capped startup log with fixed events and safe tokens only. A refused command-line switch writes nothing.
+11. **ZIP parts not checksummed (D4).** Only sizes were checked. **Fixed:** every part's CRC-32 must match the ZIP directory.
+12. **Temp files left behind (D5).** A failed save could leave `news-admin.vault.tmp` (under a new password) or a `.tmp-<pid>` file beside a chosen file. **Fixed:** the app's own temp files are removed on failure, Save temp files are created exclusively under random names, and existing files are never touched.
+13. **Electron 45.8.1 lacked 17 Chromium security fixes.** **Updated** to 45.8.2 (Chromium 156.0.8078.159). The lock change is limited to the Electron entry, and its integrity hash matches the npm registry.
+14. **Docs overstated or outdated (D3).** Corrected:
+    - "no private key in plaintext, anywhere" (keys are in memory while the vault is open);
+    - password memory (strings cannot be wiped);
+    - Windows status (partly checked; the startup failure; signing test not done);
+    - a "does not open" troubleshooting section, startup diagnostics and exit codes.
 
 ## Residual risks (accepted or for the owner to decide)
 

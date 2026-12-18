@@ -20,8 +20,19 @@ The build prints `BUILD CHECK: PASS`, the fuse list and the SHA-256. The `.exe` 
 | Step | Expected |
 |---|---|
 | Double-click the `.exe` | SmartScreen may say "Windows protected your PC" (the program is unsigned): choose More info → Run anyway. **No UAC (administrator) prompt** appears. The window "StockLens News Admin" opens with the "offline" badge. |
-| Start it a second time while it runs | No second window (single instance). |
+| Start it a second time while it runs | No second window: the running window comes to the front (also when it was minimised). The second start exits with code 0. |
 | From PowerShell: `& .\StockLens*.exe --remote-debugging-port=9222` | It refuses to start (exits). |
+
+## If the app does not open (nothing appears)
+
+Nothing below needs a password or touches a vault. Do it in the Windows account where the problem happens.
+1. Wait 15 seconds: the window is shown after 10 seconds even if its page is slow to signal that it is ready.
+2. **Task Manager → Details:** if `StockLens News Admin.exe` is listed, a copy is already running in this account. Starting the `.exe` again now brings that window to the front. If no window appears, end those processes and start it once more.
+3. **Exit code:** in Command Prompt run `start /wait "" "<full path to the .exe>"`, then `echo %errorlevel%`. See SECURITY.md, "Startup diagnostics", for the meaning of 0, 2, 3, 4 and 5.
+4. **Startup log:** open `%APPDATA%\StockLens News Admin\vault\news-admin-startup.log` in Notepad. It holds only timestamps, event names, versions and error codes: no password, key, news text or path. You can send it as it is.
+   - No log file at all: the program itself never started. Check Windows Security → Protection history, and Event Viewer → Windows Logs → Application.
+   - `single-instance-lock-not-obtained` with no `second-launch-received` from a running copy: Windows refused the single-instance lock in this account. Send the log.
+5. Also note any leftover `ns*.tmp` folders in `%TEMP%`: they mean an earlier start is still running or crashed.
 
 ## 2. Network: confirm nothing goes out
 
