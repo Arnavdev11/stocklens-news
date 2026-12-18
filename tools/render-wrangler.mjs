@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as E from "../shared/edition.js";
+import { testKeyProblems } from "./known-test-keys.mjs";
 
 const PAGES_DEV_RE = /^https:\/\/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev$/;
 const ORIGIN_RE = /^https:\/\/[a-z0-9.-]+$/;
@@ -23,8 +24,21 @@ const ORIGIN_RE = /^https:\/\/[a-z0-9.-]+$/;
 export async function render(base, v) {
   const problems = [];
   let keys = [];
-  try { keys = JSON.parse(v.NEWS_TRUSTED_KEYS || ""); await E.importTrustedKeys(keys); if (!keys.length) problems.push("NEWS_TRUSTED_KEYS is empty"); }
-  catch (e) { problems.push("NEWS_TRUSTED_KEYS: " + (e.message || e)); }
+  // GitHub VARIABLES are not masked in logs and this repository is public: a refusal must never echo any part of the value
+  // (Node's JSON.parse messages quote the start of the text, which would leak the first characters of a mistakenly pasted secret).
+  const rawKeys = String(v.NEWS_TRUSTED_KEYS || "").trim();
+  let parsed = false;
+  try { keys = JSON.parse(rawKeys); parsed = true; } catch (e) { keys = []; }
+  if (!parsed || !Array.isArray(keys)) {
+    keys = [];
+    problems.push("NEWS_TRUSTED_KEYS must be the JSON list saved by News Admin (Vault > Save trusted-keys.json), e.g. [{\"key_id\":\"k_...\",\"public_key\":\"...\"}]" +
+      (/^[0-9a-f]{32}$/i.test(rawKeys) ? ". The value looks like a 32-character Cloudflare account ID: that belongs in CLOUDFLARE_ACCOUNT_ID" : "") +
+      ". (The value is not shown here.)");
+  } else {
+    try { await E.importTrustedKeys(keys); if (!keys.length) problems.push("NEWS_TRUSTED_KEYS is empty"); }
+    catch (e) { problems.push("NEWS_TRUSTED_KEYS: " + (e.message || e)); }
+    problems.push(...testKeyProblems(keys).map((p) => "NEWS_TRUSTED_KEYS: " + p));
+  }
   if (v.NEWS_PUBLISHING !== "true" && v.NEWS_PUBLISHING !== "false") problems.push('NEWS_PUBLISHING must be "true" or "false"');
   const min = v.NEWS_MIN_SEQUENCE == null || v.NEWS_MIN_SEQUENCE === "" ? "0" : String(v.NEWS_MIN_SEQUENCE);
   if (!/^\d{1,15}$/.test(min)) problems.push("NEWS_MIN_SEQUENCE must be digits");
