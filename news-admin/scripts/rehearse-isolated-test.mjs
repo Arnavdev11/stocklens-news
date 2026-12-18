@@ -17,7 +17,7 @@ await page.locator("#vault-none:not(.hidden)").waitFor(); await shot("01-start-s
 await page.fill("#restore-pw-0", PW); await pick("open", path.join(kit, "NewsAdmin-TEST-vault.vault")); await page.click("#restore-btn-0");
 await msg(/Restored from NewsAdmin-TEST-vault\.vault/); await shot("02-test-vault-restored");
 const st = (await page.evaluate(() => window.newsAdmin.call("app:status", {}))).data; const today = st.today;
-assert.match(await page.locator("#status-line").innerText(), /k_ff67c915e6b1ec5a/);
+assert.match(await page.locator("#status-line").innerText(), /k_ff67c915e6b1ec5a - TEST KEY: never use for real news/);
 await page.click('#tabs button[data-tab="import"]'); await page.fill("#imp-date", today); await page.locator("#imp-cat").selectOption("order-wins");
 await pick("open", path.join(kit, "TEST-items.csv")); await page.click("#imp-sheet-btn");
 await page.locator("#imp-report").filter({ hasText: "3 item(s) imported" }).waitFor(); await shot("03-csv-imported");
@@ -50,8 +50,8 @@ const e2 = path.join(work, "out", "TEST-edition-2.json"); await pick("save", e2)
 await page.locator("#ed-preview button", { hasText: "Sign and save" }).click(); await msg(/Signed edition \d+ \(1 items\)/);
 await page.click('#tabs button[data-tab="history"]'); await page.locator("#hist-editions table").waitFor(); await shot("09-history-two-sequences");
 // trusted keys export
-await page.click('#tabs button[data-tab="vault"]'); const tk = path.join(work, "out", "trusted-keys.json"); await pick("save", tk);
-await page.click("#export-trusted-btn"); await msg(/Saved trusted-keys\.json \(public keys only\)/); await shot("10-trusted-keys-exported");
+await page.click('#tabs button[data-tab="vault"]'); const tk = path.join(work, "out", "TEST-ONLY-trusted-keys.json"); await pick("save", tk);
+await page.click("#export-trusted-btn"); await msg(/Saved TEST-ONLY-trusted-keys\.json \(public keys only\)/); await shot("10-trusted-keys-exported");
 await app.close();
 const s1 = JSON.parse(fs.readFileSync(e1, "utf8")).payload.sequence, s2 = JSON.parse(fs.readFileSync(e2, "utf8")).payload.sequence;
 assert.ok(s2 > s1); log("sequences", s1, s2);

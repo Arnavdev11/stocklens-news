@@ -163,7 +163,9 @@ export function createHandlers(deps) {
       need();
       const list = S.trustedKeys(sess.state);
       if (!list.length) throw new S.UserError("No signing key yet.");
-      const p = await pickSave("Save the PUBLIC trusted-keys list (for the Sender and the Worker)", "trusted-keys.json", [{ name: "JSON", extensions: ["json"] }]);
+      const test = S.summary(sess.state).signing_key.test_key;           // a TEST vault's list is never offered under the production name
+      const p = await pickSave(test ? "Save the PUBLIC key list of this TEST vault (TEST ONLY: never use it in production)" : "Save the PUBLIC trusted-keys list (for the Sender and the Worker)",
+        test ? "TEST-ONLY-trusted-keys.json" : "trusted-keys.json", [{ name: "JSON", extensions: ["json"] }]);
       if (!p) return { saved: false };
       F.writePicked(p, JSON.stringify(list) + "\n");
       return { saved: true, file: F.baseName(p) };

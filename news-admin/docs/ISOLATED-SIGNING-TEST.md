@@ -114,15 +114,15 @@ Never put the test keys in `NEWS_TRUSTED_KEYS`, and never use this kit in your o
 
 ## Part 8 - public-only trusted-keys.json
 
-**8.1** Go to the **Vault** tab and click **Save trusted-keys.json…**. Save it as `out\trusted-keys.json`.
-*Expected (`10-trusted-keys-exported.png`): "Saved trusted-keys.json (public keys only)."*
+**8.1** Go to the **Vault** tab and click **Save trusted-keys.json…**. Because this is the TEST vault, the app offers the name `TEST-ONLY-trusted-keys.json` (builds from commit 12c8838 and earlier offer `trusted-keys.json`; either is fine for this test). Save it as `out\TEST-ONLY-trusted-keys.json`.
+*Expected (`10-trusted-keys-exported.png`): "Saved TEST-ONLY-trusted-keys.json (public keys only)." The status line also shows "TEST KEY: never use for real news".*
 
-**8.2** Open `out\trusted-keys.json` in Notepad. It must contain **only** one entry with `key_id` `k_ff67c915e6b1ec5a` and `public_key` `MFkw…`. There is no password, no private key and no other field.
+**8.2** Open `out\TEST-ONLY-trusted-keys.json` in Notepad. It must contain **only** one entry with `key_id` `k_ff67c915e6b1ec5a` and `public_key` `MFkw…`. There is no password, no private key and no other field.
 
 **8.3** In Command Prompt, run:
 
 ```
-fc /b "%USERPROFILE%\Desktop\NewsAdminTestKit\out\trusted-keys.json" "%USERPROFILE%\Desktop\NewsAdminTestKit\EXPECTED-trusted-keys.json"
+fc /b "%USERPROFILE%\Desktop\NewsAdminTestKit\out\TEST-ONLY-trusted-keys.json" "%USERPROFILE%\Desktop\NewsAdminTestKit\EXPECTED-trusted-keys.json"
 ```
 
 *Expected: "FC: no differences encountered".* This proves the Sender below was built for exactly this vault's public key.

@@ -29,7 +29,7 @@
     if (!status) return;
     const open = status.unlocked;
     $("status-line").textContent = !status.vault_exists ? "No vault yet" : !open ? "Vault locked" :
-      "Vault open" + (status.summary.signing_key ? " - signing key " + status.summary.signing_key.key_id : " - no signing key") + " - " + status.summary.items + " items, " + status.summary.approved + " approved, " + status.summary.editions + " signed editions";
+      "Vault open" + (status.summary.signing_key ? " - signing key " + status.summary.signing_key.key_id + (status.summary.signing_key.test_key ? " - TEST KEY: never use for real news" : "") : " - no signing key") + " - " + status.summary.items + " items, " + status.summary.approved + " approved, " + status.summary.editions + " signed editions";
     $("vault-none").classList.toggle("hidden", status.vault_exists);
     $("vault-locked").classList.toggle("hidden", !status.vault_exists || open);
     $("vault-open").classList.toggle("hidden", !open);
@@ -41,7 +41,7 @@
     const k = status.summary.signing_key, facts = $("key-facts");
     facts.textContent = "";
     $("key-none").classList.toggle("hidden", !!k);
-    if (k) for (const [a, b] of [["Key id", k.key_id], ["Created", k.created_at], ["Last sequence", status.summary.last_sequence], ["Retired keys", status.summary.retired_keys.map((r) => r.key_id).join(", ") || "none"]]) { facts.appendChild(el("dt", a)); facts.appendChild(el("dd", b)); }
+    if (k) for (const [a, b] of [["Key id", k.key_id], ["Created", k.created_at], ["Last sequence", status.summary.last_sequence], ["Retired keys", status.summary.retired_keys.map((r) => r.key_id).join(", ") || "none"], ...(k.test_key ? [["Use", "TEST ONLY - this is a known test key; never put it in NEWS_TRUSTED_KEYS or sign real news with it"]] : [])]) { facts.appendChild(el("dt", a)); facts.appendChild(el("dd", b)); }
     $("trusted").value = status.trusted_keys || "";
     for (const id of ["imp-date", "rev-date", "ed-date"]) if (!$(id).value) $(id).value = status.today;
   }

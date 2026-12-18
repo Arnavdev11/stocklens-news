@@ -1,5 +1,6 @@
 // The News Admin database (kept only inside the encrypted vault) and every operation on it. Pure logic: no files, no UI.
 // Main process only. Every function that changes the state validates its input and leaves the state unchanged on error.
+import { isTestKey } from "./test-keys.mjs";
 import * as P1 from "./phase1.mjs";
 import { isCategory, CATEGORY_KEYS, labelOf } from "./categories.mjs";
 import { RIGHTS, DEFAULT_RIGHTS, rightsCheck } from "./rights.mjs";
@@ -238,7 +239,7 @@ export function itemView(st, it) {
 }
 export function summary(st) {
   const cur = st.signing.current;
-  return { signing_key: cur ? { key_id: cur.key_id, public_key: cur.public_key, created_at: cur.created_at } : null,
+  return { signing_key: cur ? { key_id: cur.key_id, public_key: cur.public_key, created_at: cur.created_at, test_key: isTestKey(cur.key_id) } : null,
     retired_keys: st.signing.retired.map((r) => ({ key_id: r.key_id, retired_at: r.retired_at })), last_sequence: st.last_sequence,
     items: st.items.length, approved: st.items.filter((x) => x.status === "approved").length, editions: st.editions.length };
 }
