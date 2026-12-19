@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render } from "../tools/render-wrangler.mjs";
+import { KNOWN_TEST_KEYS } from "../tools/known-test-keys.mjs";
 import { makeKey } from "./helpers.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -33,9 +34,11 @@ test("committed Worker configuration is inert and free-plan only", () => {
 });
 
 test("no private key material, tokens or real editions are committed", () => {
-  const bad = [/BEGIN [A-Z ]*PRIVATE KEY/, /"d"\s*:\s*"[A-Za-z0-9_-]{40,}"/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /github_pat_[A-Za-z0-9_]{30,}/];
+  const bad = [/BEGIN [A-Z ]*PRIVATE KEY/, /"d"\s*:\s*"[A-Za-z0-9_-]{40,}"/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /github_pat_[A-Za-z0-9_]{30,}/,
+    new RegExp("MIGHAgEAMBMGByqGSM49" + "AgEGCCqGSM49AwEHBG0wawIBAQQg"),                     // a P-256 private key (PKCS#8, base64; split so this line is not itself a match)
+    /(CLOUDFLARE_API_TOKEN|CF_PAGES_TOKEN|CLOUDFLARE_DEPLOY_TOKEN)\s*[:=]\s*["']?(?!test-|compat-|kit-|e2e-|fake|\$\{\{)[A-Za-z0-9_-]{30,}/];   // a real-looking token value
   for (const f of files(ROOT)) {
-    const rel = relative(ROOT, f);
+    const rel = relative(ROOT, f).replaceAll("\\", "/");
     if (/\.(png|jpg|ico)$/.test(rel) || rel === "package-lock.json") continue;
     const text = readFileSync(f, "utf8");
     for (const re of bad) assert.doesNotMatch(text, re, rel + " looks like it contains secret material");
@@ -100,7 +103,7 @@ test("workflows: read-only token, actions pinned to full commit SHAs, deploy is 
   const names = readdirSync(dir).sort();
   assert.deepEqual(names, ["deploy-worker.yml", "test.yml"]);
   for (const n of names) {
-    const y = readFileSync(join(dir, n), "utf8");
+    const y = readFileSync(join(dir, n), "utf8").replace(/\r\n/g, "\n");
     assert.match(y, /^permissions:\n  contents: read$/m, n + " must use a read-only token");
     assert.doesNotMatch(y, /write|pull_request_target|workflow_run/, n + " must not ask for write access or privileged triggers");
     for (const m of y.matchAll(/uses:\s*(\S+)/g)) assert.match(m[1], /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, n + ": " + m[1] + " is not pinned to a commit SHA");
@@ -108,10 +111,56 @@ test("workflows: read-only token, actions pinned to full commit SHAs, deploy is 
   }
   const t = readFileSync(join(dir, "test.yml"), "utf8");
   assert.doesNotMatch(t, /secrets\./, "the test workflow uses no secrets");
-  const d = readFileSync(join(dir, "deploy-worker.yml"), "utf8");
+  const d = readFileSync(join(dir, "deploy-worker.yml"), "utf8").replace(/\r\n/g, "\n");
   assert.match(d, /^on:\n  workflow_dispatch:/m);
   assert.doesNotMatch(d, /^\s+(push|pull_request|schedule):/m);
   assert.match(d, /environment: cloudflare-production/);
   assert.match(d, /github\.ref == 'refs\/heads\/main'/);
   assert.match(d, /default: false/);
+});
+
+// ---------------------------------------------------------------------------------------------- production readiness
+const KIT_TEST_KEY = {"key_id": "k_ff67c915e6b1ec5a", "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAeaGic5+QLBRPpR3LfS0p0pSVxaF0qgG6BIKfyCzYPUNFrUlqyOf0qMPBGaYbQcCyter4v5Z/Yq6JzJz8aRm9A=="};   // the Windows test kit's PUBLIC test key (EXPECTED-trusted-keys.json)
+
+test("deploy renderer refuses every known TEST key, even when it is a valid key", async () => {
+  const k = await makeKey();
+  const r = await render(toml, Object.assign(OK(k), { NEWS_TRUSTED_KEYS: JSON.stringify([KIT_TEST_KEY]) }));
+  assert.match(r.problems.join(" "), /k_ff67c915e6b1ec5a is a TEST key/);
+  assert.equal(r.text, undefined);
+  const mixed = await render(toml, Object.assign(OK(k), { NEWS_TRUSTED_KEYS: JSON.stringify([k.entry, KIT_TEST_KEY]) }));
+  assert.match(mixed.problems.join(" "), /TEST key/);                               // a production key does not excuse a test key next to it
+  assert.equal(mixed.text, undefined);
+  assert.deepEqual((await render(toml, OK(k))).problems, []);                       // a fresh key (as a new production vault makes) is accepted
+});
+
+test("deploy renderer never echoes the NEWS_TRUSTED_KEYS value and explains an account ID put there by mistake", async () => {
+  const k = await makeKey();
+  const secretish = "cfat_SHOULD-NEVER-BE-PRINTED-0123456789abcdefABCDEF";
+  for (const val of [secretish, "0123456789abcdef0123456789abcdef", '{"key_id":"' + secretish + '"}', "[" + secretish, "\"" + secretish + "\""]) {
+    const r = await render(toml, Object.assign(OK(k), { NEWS_TRUSTED_KEYS: val }));
+    const out = r.problems.join(" ");
+    assert.match(out, /NEWS_TRUSTED_KEYS/);
+    assert.ok(!out.includes(secretish.slice(0, 8)) && !out.includes("0123456789abcdef0123"), "the value must not appear: " + out);
+    assert.equal(r.text, undefined);
+  }
+  const acct = await render(toml, Object.assign(OK(k), { NEWS_TRUSTED_KEYS: "0123456789abcdef0123456789abcdef" }));
+  assert.match(acct.problems.join(" "), /looks like a 32-character Cloudflare account ID/);
+});
+
+test("every key id committed in this repository is a known TEST key (production keys are never committed)", () => {
+  const found = new Map();
+  for (const f of files(ROOT)) {
+    const rel = relative(ROOT, f);
+    if (/\.(png|jpg|ico|docx)$/.test(rel)) continue;
+    for (const m of readFileSync(f, "utf8").matchAll(/\bk_[0-9a-f]{16}\b/g)) if (!found.has(m[0])) found.set(m[0], rel);
+  }
+  for (const [id, rel] of found) assert.ok(Object.hasOwn(KNOWN_TEST_KEYS, id), id + " (in " + rel + ") is not listed in tools/known-test-keys.mjs");
+  assert.ok(found.size >= 4);
+});
+
+test("no vault, exported key list or configured Sender is committed", () => {
+  for (const f of files(ROOT)) {
+    const rel = relative(ROOT, f);
+    assert.doesNotMatch(rel, /\.vault$|\.slnvault$|(^|\/)trusted-keys\.json$|\.configured\.html$|wrangler\.deploy\.toml$|\.dev\.vars/, rel);
+  }
 });

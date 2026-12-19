@@ -62,10 +62,11 @@ export async function build(opts) {
   if (!Array.isArray(keys)) fail("--trusted-keys must be a JSON list");
   keys = keys.map((k) => ({ key_id: k.key_id, public_key: k.public_key }));
   try { await E.importTrustedKeys(keys); } catch (e) { fail("--trusted-keys refused: " + (e.message || e)); }
-  const shared = readFileSync(join(here, "../shared/edition.js"), "utf8");
-  const appSrc = readFileSync(join(here, "src/app.js"), "utf8");
-  const style = readFileSync(join(here, "src/style.css"), "utf8");
-  const tpl = readFileSync(join(here, "src/template.html"), "utf8");
+  const normalizeLF = (text) => text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const shared = normalizeLF(readFileSync(join(here, "../shared/edition.js"), "utf8"));
+  const appSrc = normalizeLF(readFileSync(join(here, "src/app.js"), "utf8"));
+  const style = normalizeLF(readFileSync(join(here, "src/style.css"), "utf8"));
+  const tpl = normalizeLF(readFileSync(join(here, "src/template.html"), "utf8"));
   const buildId = createHash("sha256").update(shared + appSrc + style + tpl).digest("hex").slice(0, 12);
   const config = { submit_url: origin, trusted_keys: keys, build: buildId };
   // JSON inside <script>: escape "<" so no value can close the script element
