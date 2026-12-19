@@ -36,7 +36,7 @@ export function stage(dir = defaultStage(), { install = false } = {}) {
   if (fs.existsSync(lock)) fs.copyFileSync(lock, path.join(dir, "package-lock.json"));
   if (install) {
     const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-    execFileSync(npm, [fs.existsSync(lock) ? "ci" : "install", "--no-audit", "--no-fund"], { cwd: dir, stdio: "inherit" });
+    execFileSync(npm, [fs.existsSync(lock) ? "ci" : "install", "--no-audit", "--no-fund"], { cwd: dir, stdio: "inherit", shell: true });
     // Electron's own download step (verified by its checksums.json); runs even where npm install scripts are disabled
     if (!fs.existsSync(path.join(dir, "node_modules", "electron", "path.txt"))) execFileSync(process.execPath, [path.join(dir, "node_modules", "electron", "install.js")], { cwd: dir, stdio: "inherit" });
     if (!fs.existsSync(lock)) { fs.mkdirSync(path.dirname(lock), { recursive: true }); fs.copyFileSync(path.join(dir, "package-lock.json"), lock); console.log("wrote " + path.relative(REPO, lock) + " - review and commit it"); }

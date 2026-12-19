@@ -16,7 +16,7 @@ const args = process.argv.slice(2), i = args.indexOf("--stage");
 const dir = stage(i >= 0 ? path.resolve(args[i + 1]) : defaultStage(), { install: true });
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 fs.rmSync(path.join(dir, "dist"), { recursive: true, force: true });
-execFileSync(npx, ["electron-builder", "--win", "portable", "--x64", "--publish", "never"], { cwd: dir, stdio: "inherit", env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" } });
+execFileSync(npx, ["electron-builder", "--win", "portable", "--x64", "--publish", "never"], { cwd: dir, stdio: "inherit", env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" }, shell: true });
 
 const exe = path.join(dir, "dist", "StockLensNewsAdmin-" + APP_VERSION + "-portable-x64.exe");
 const unpacked = path.join(dir, "dist", "win-unpacked");
